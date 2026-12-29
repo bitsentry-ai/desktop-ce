@@ -393,18 +393,33 @@ export function proposalChangedNothing(status: IntegrationOperation["status"]): 
 
 const ITOP_REFUSED_BEFORE_WRITE = new Set([1, 2, 3, 4, 5, 6, 10, 11]);
 const UNCONFIRMED = "The remote system did not confirm success. Inspect the remote resource before retrying.";
+/**
+ * iTop answers code 100 both before and after it saves a ticket. This text only comes from resolving the submitted fields
+ * (RestUtils::FindObjectFromKey), which iTop finishes for every field before it saves the new object.
+ */
+const ITOP_FIELD_LOOKUP_REFUSAL = /^Error: (\w+): (?:\w+: )*(?:No item found (?:with criteria|for query): |Several items found \(\d+\) (?:with criteria|for query): |Invalid object \w+::)/;
+
+function refusedItopFieldLookup(data: DesktopPluginExecutionResult["data"], input: JsonObject | undefined): boolean {
+  const { code, message } = (data ?? {}) as { code?: unknown; message?: unknown };
+  if (code !== 100 || typeof message !== "string") return false;
+  const field = ITOP_FIELD_LOOKUP_REFUSAL.exec(message)?.[1];
+  const fields = input?.fields;
+  return field !== undefined && typeof fields === "object" && fields !== null && Object.hasOwn(fields, field);
+}
 
 /**
  * A remote system that clearly refused the request did not apply it, so the write failed with a reason the engineer can act on.
  * Anything else (a 5xx, a timeout, an unknown answer) stays uncertain and is never shown as success.
- * An iTop ticket create is stricter: only iTop's own refusal before writing counts as failed. A gateway's HTTP 4xx does
- * not prove that iTop did not create the ticket, so it stays uncertain until the engineer checks.
+ * An iTop ticket create is stricter: only iTop's own refusal before writing counts as failed, which is a refusal code or a
+ * submitted field that names a record iTop could not find. A gateway's HTTP 4xx does not prove that iTop did not create the
+ * ticket, so it stays uncertain until the engineer checks.
  */
-export function remoteWriteOutcome(result: DesktopPluginExecutionResult, request?: { pluginId: string; actionId: string }): Pick<IntegrationOperation, "status" | "result" | "message"> {
+export function remoteWriteOutcome(result: DesktopPluginExecutionResult, request?: { pluginId: string; actionId: string; input?: JsonObject }): Pick<IntegrationOperation, "status" | "result" | "message"> {
   if (result.ok) return { status: "succeeded", result: result.data, message: undefined };
   if (request?.pluginId === "itop") {
     const code = (result.data as { code?: unknown } | undefined)?.code;
     if (typeof code === "number" && ITOP_REFUSED_BEFORE_WRITE.has(code)) return { status: "failed", result: result.data, message: REFUSED_BEFORE_WRITE };
+    if (request.actionId === "create_object" && refusedItopFieldLookup(result.data, request.input)) return { status: "failed", result: result.data, message: REFUSED_BEFORE_WRITE };
     if (request.actionId === "create_object") return { status: "uncertain", result: result.data, message: UNCONFIRMED };
   }
   const refused = [400, 401, 403, 404, 409, 422, 429].includes(result.status);

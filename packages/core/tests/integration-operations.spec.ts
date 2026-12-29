@@ -1,6 +1,6 @@
 import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it, vi } from 'vitest'
-import { IntegrationOperationService, type IntegrationWriteRuntime } from '../src/features/plugins/integration-operations'
+import { IntegrationOperationService, remoteWriteOutcome, type IntegrationWriteRuntime } from '../src/features/plugins/integration-operations'
 import { StoredIntegrationOperations } from '../src/features/plugins/integration-operation-store'
 import type { DesktopPluginStoredAuthRecord } from '../src/features/plugins/desktop-plugin-auth-store'
 import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
@@ -448,6 +448,37 @@ it.each([[401, 'failed', 'credentials_rejected'], [409, 'failed', 'stale_resourc
   await service.approve('thread', proposal.id, false)
   expect(received).toEqual([{ title: 'Exact approved title' }])
 })
+describe('iTop code 100 on a ticket create', () => {
+  const outcome = (message: string | undefined, { actionId = 'create_object', code = 100, status = 404 } = {}) => remoteWriteOutcome(
+    { pluginId: 'itop', actionId, ok: false, status, summary: 'iTop object not found', data: { code, category: 'not_found', ...(message === undefined ? {} : { message }) } },
+    { pluginId: 'itop', actionId, input: { class: 'UserRequest', fields: { title: 'VPN is down', caller_id: { name: 'Nobody' }, contacts_list: [] } } },
+  )
+
+  it.each([
+    'Error: caller_id: No item found with criteria: name: Nobody (Nobody)',
+    'Error: caller_id: No item found for query: SELECT Person WHERE name="Nobody"',
+    'Error: caller_id: Several items found (2) with criteria: name: Nobody (Nobody)',
+    'Error: caller_id: Invalid object Person::999999',
+    'Error: contacts_list: contact_id: No item found with criteria: name: Nobody (Nobody)',
+  ])('fails when iTop could not resolve a submitted field: %s', (message) => {
+    expect(outcome(message)).toMatchObject({ status: 'failed', message: 'refused_before_write', result: { message } })
+  })
+
+  it.each([
+    ['no reason', undefined],
+    ['an error that can follow the save', 'Error: Failed to issue SQL query'],
+    ['a field that was not submitted', 'Error: agent_id: No item found with criteria: name: Nobody (Nobody)'],
+    ['the same words inside another error', 'Error: Trigger failed: caller_id: No item found with criteria: name: Nobody (Nobody)'],
+    ['a plain Not found', 'Not found'],
+  ])('stays uncertain for %s', (_case, message) => {
+    expect(outcome(message)).toMatchObject({ status: 'uncertain' })
+  })
+
+  it('stays uncertain when the same words come without iTop code 100', () => {
+    expect(outcome('Error: caller_id: No item found with criteria: name: Nobody (Nobody)', { code: 0, status: 502 })).toMatchObject({ status: 'uncertain' })
+  })
+})
+
 it('keeps reconciliation uncertain when a read returns a different resource', async () => {
   const { service, propose, read, runtime, store } = setup()
   const proposal = await propose()
