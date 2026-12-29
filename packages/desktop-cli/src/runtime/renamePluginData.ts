@@ -1,15 +1,15 @@
 import type { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 
 const STORED_JSON = [
-  ...['Id', 'ActionId', 'Input', 'Auth', 'Version'].map((field) => [`"plugin${field}":`, `"connector${field}":`]),
+  ...['Id', 'ActionId', 'Input', 'InputTemplate', 'Auth', 'Version'].map((field) => [`"plugin${field}":`, `"connector${field}":`]),
   ['"hasPluginAuth":', '"hasConnectorAuth":'], ['"type":"plugin"', '"type":"connector"'], ['"actionType":"plugin"', '"actionType":"connector"'],
 ]
-const TOOLS = [
+/** Coding agents store a tool name with our MCP server's name before it. */
+const TOOLS = ['', 'mcp__bitsentry__', 'bitsentry:', 'bitsentry.', 'bitsentry_'].flatMap((server) => [
   ['list_plugins', 'list_connectors'], ['list_integration_connections', 'list_connections'],
   ['read_integration', 'read_connector'], ['propose_integration_write', 'propose_connector_write'],
-]
-/** Coding agents store a tool name with our MCP server's name before it. */
-const TOOL_NAMES = ['"', '"mcp__bitsentry__', '"bitsentry:', '"bitsentry.'].flatMap((start) => TOOLS.map(([from, to]) => [`${start}${from}"`, `${start}${to}"`]))
+].map(([from, to]) => [`${server}${from}`, `${server}${to}`]))
+const TOOL_NAMES = TOOLS.map(([from, to]) => [`"${from}"`, `"${to}"`])
 const PLUGIN_COUNT = '$.summary.actionTypeCounts.plugin'
 const escaped = (text: string) => text.replaceAll('"', '\\"')
 /** A tool call can hold JSON inside a JSON string. Elsewhere such a string can be a command that a person wrote, so it stays as it is. */

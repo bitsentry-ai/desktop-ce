@@ -145,7 +145,7 @@ function hasThreadUnloadDelayOverride(args: string[]): boolean {
 function buildProcessLaunchArgs(codexArgs: string[], accessLevel: AccessLevel): string[] {
   const args = [...codexArgs]
   if (accessLevel !== 'full-access') {
-    for (const feature of ['shell_tool', 'unified_exec', 'apps', 'connectors']) args.push('-c', `features.${feature}=false`)
+    for (const feature of ['shell_tool', 'unified_exec', 'apps', 'plugins']) args.push('-c', `features.${feature}=false`)
   }
   if (accessLevel === 'runbook-only') {
     args.push('-c', 'web_search="disabled"', '-c', 'features.view_image=false')

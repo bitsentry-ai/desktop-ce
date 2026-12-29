@@ -20,7 +20,7 @@ async function exists(filePath: string): Promise<boolean> {
  * Codex resolves its global instructions relative to HOME. Isolated sessions
  * get an otherwise-empty temporary home, with authentication and session log
  * storage linked from the user's real home. The user's `config.toml` is omitted
- * intentionally so isolated sessions do not inherit global connectors or AGENTS.
+ * intentionally so isolated sessions do not inherit global plugins or AGENTS.
  */
 export async function createIsolatedCodexIncidentHome(
   userHome: string | undefined = process.env.HOME,

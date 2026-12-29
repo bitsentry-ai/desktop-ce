@@ -62,8 +62,8 @@ function bearer(call: FetchCall): string | null {
   return new Headers(call.init.headers).get('authorization')
 }
 
-function credentialRow(connector: string, value: unknown) {
-  return { connector_id: connector, value: typeof value === 'string' ? value : JSON.stringify(value) }
+function credentialRow(integration: string, value: unknown) {
+  return { integration_id: integration, value: typeof value === 'string' ? value : JSON.stringify(value) }
 }
 
 interface FakeDatabase {
@@ -72,7 +72,7 @@ interface FakeDatabase {
 }
 
 function fakeDatabase(
-  rows: { connector_id: string; value: unknown }[] | 'no_credential_table',
+  rows: { integration_id: string; value: unknown }[] | 'no_credential_table',
   failOn?: 'sqlite_master' | 'credential',
 ): FakeDatabase {
   const paths: string[] = []
