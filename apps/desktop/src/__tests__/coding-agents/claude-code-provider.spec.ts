@@ -626,6 +626,7 @@ describe('executeClaudeCode', () => {
       'mcp__bitsentry__get_runbook_execution',
     ]))
     expect(options.settingSources).toEqual([])
+    expect(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false')
     expect(options.cwd).not.toBe(process.cwd())
     expect(existsSync(options.cwd ?? '')).toBe(false)
 

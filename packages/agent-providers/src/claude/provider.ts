@@ -675,7 +675,11 @@ function buildClaudeCodeQueryOptions(
     settingSources: [],
     includePartialMessages: true,
     // Force subscription-safe env so shell-level ANTHROPIC_API_KEY cannot silently bill API credits.
-    env: options.env ?? createClaudeCodeSubscriptionEnv(process.env, { clientApp: options.clientApp }),
+    env: {
+      ...(options.env ?? createClaudeCodeSubscriptionEnv(process.env, { clientApp: options.clientApp })),
+      // The user's own claude.ai connectors do not belong in an app session, and their tools can fill the context.
+      ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    },
   }
 
   if (normalizedEffort !== undefined) {
