@@ -21,6 +21,10 @@
       "types": "./dist/features/mcp/index.d.ts",
       "default": "./dist/features/mcp/index.js"
     },
+    "./features/mcp-access": {
+      "types": "./dist/features/mcp-access/index.d.ts",
+      "default": "./dist/features/mcp-access/index.js"
+    },
     "./features/mcp/mcp-http-client": {
       "types": "./dist/features/mcp/mcp-http-client.d.ts",
       "default": "./dist/features/mcp/mcp-http-client.js"
@@ -57,6 +61,10 @@
       "types": "./dist/features/runbooks/desktop-runbook-pro.types.d.ts",
       "default": "./dist/features/runbooks/desktop-runbook-pro.types.js"
     },
+    "./features/runbooks/desktop-runbook-result.store": {
+      "types": "./dist/features/runbooks/desktop-runbook-result.store.d.ts",
+      "default": "./dist/features/runbooks/desktop-runbook-result.store.js"
+    },
     "./features/runbooks/authoring": {
       "types": "./dist/features/runbooks/authoring.d.ts",
       "default": "./dist/features/runbooks/authoring.js"
@@ -80,6 +88,14 @@
     "./features/chat/citations": {
       "types": "./dist/features/chat/citations.d.ts",
       "default": "./dist/features/chat/citations.js"
+    },
+    "./features/desktop-state/desktop-state.handlers": {
+      "types": "./dist/features/desktop-state/desktop-state.handlers.d.ts",
+      "default": "./dist/features/desktop-state/desktop-state.handlers.js"
+    },
+    "./features/desktop/desktop-database-client": {
+      "types": "./dist/features/desktop/desktop-database-client.d.ts",
+      "default": "./dist/features/desktop/desktop-database-client.js"
     },
     "./features/desktop/desktop-ipc": {
       "types": "./dist/features/desktop/desktop-ipc.d.ts",
@@ -135,6 +151,7 @@
   },
   "dependencies": {
     "@bitsentry/connector-sdk": "workspace:*",
+    "@modelcontextprotocol/server": "2.0.0",
     "@trpc/server": "^11.10.0",
     "better-sqlite3": "^12.11.1",
     "effect": "3.22.0",

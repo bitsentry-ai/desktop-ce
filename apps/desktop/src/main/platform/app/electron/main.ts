@@ -65,6 +65,7 @@ import {
   createDesktopAgentHandlers as createAgentHandlers,
   createDesktopAgentService,
 } from '@bitsentry-ce/coding-agents/agent.handlers'
+import { createDesktopMcpAccess, type DesktopMcpAccess } from '@bitsentry-ce/coding-agents/createDesktopMcpAccess'
 import { createDesktopMcpHandlers } from '@bitsentry-ce/coding-agents/createDesktopMcpHandlers'
 import { ExternalMcpGatewayService } from '@bitsentry-ce/coding-agents/mcp'
 import { createDesktopAgentLlmAdapter } from '@bitsentry-ce/coding-agents/agent-llm-adapter.service'
@@ -115,6 +116,7 @@ let services: DesktopServices | null = null
 let agentRuntime: ReturnType<typeof createDesktopAgentService> | null = null
 let runbookExecutionService: RunbookExecutionService | null = null
 let mcpGateway: ExternalMcpGatewayService | null = null
+let mcpAccess: DesktopMcpAccess | null = null
 let localRunbookExecutionHost: LocalRunbookExecutionHost | null = null
 let localAiProvider: LocalAiProviderService | null = null
 let agentUsage: DesktopAgentUsage | null = null
@@ -329,6 +331,11 @@ function writeSmokeMarker(marker: string): void {
   }
 }
 
+async function destroyAgentRuntime(): Promise<void> {
+  await mcpAccess?.stop()
+  await agentRuntime?.destroy()
+}
+
 async function destroyCodingAgents(): Promise<void> {
   await localAiProvider?.destroy()
   unregisterCodingAgentsHandlers(ipcMain)
@@ -426,7 +433,7 @@ const createWindow = async () => {
       beforeInstall: async () => {
         log.info('[updater] tearing down runtime before install...')
         try {
-          await agentRuntime?.destroy()
+          await destroyAgentRuntime()
           await destroyRunbookExecution()
           await destroyMcpGateway()
           await destroyCodingAgents()
@@ -450,7 +457,7 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
     updaterController?.stop()
     updaterController = null
   },
-  destroyAgentRuntime: () => agentRuntime?.destroy(),
+  destroyAgentRuntime,
   destroyCodingAgents,
   closeSentry,
   destroyRunbookExecution,
@@ -679,6 +686,16 @@ app
         { AgentRuntimeService },
       )
       dispatcher.registerAll(createAgentHandlers({ agentRuntime, runbookGateway }))
+      const activeMcpAccess = createDesktopMcpAccess({
+        db,
+        agentRuntime,
+        llmAdapter: agentLlmAdapter,
+        runbookStore,
+        connectorRuntime,
+        windowGetter: () => desktopShell.mainWindow,
+      })
+      mcpAccess = activeMcpAccess
+      dispatcher.registerAll(activeMcpAccess.handlers)
 
       // Register direct IPC handlers for preload bridge compatibility.
       // These forward to the dispatcher-registered handlers.
@@ -831,9 +848,11 @@ app
       )
 
       ipcMain.handle('bitsentry:database:reset', async () => {
+        await activeMcpAccess.stop()
         await mcpGateway?.reset()
         await mcpCredentialsStore.clearAll()
         await resetDatabase()
+        await activeMcpAccess.sync()
         return { ok: true }
       })
 
@@ -860,6 +879,7 @@ app
       )
       await runBoundedStartupTask('localAiProvider.loadSettings', () => activeLocalAiProvider.loadSettings())
       await runBoundedStartupTask('localRunbookExecutionHost.start', () => activeLocalRunbookExecutionHost.start())
+      await runBoundedStartupTask('mcpAccess.sync', () => activeMcpAccess.sync())
 
 
       log.debug("[main] Registered IPC channels", {

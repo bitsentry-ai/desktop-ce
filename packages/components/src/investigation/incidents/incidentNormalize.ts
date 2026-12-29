@@ -424,6 +424,7 @@ function migrateMessageBody(record: JsonObject | null): ChatMessage {
     const message: ChatMessage = {
       kind: "user",
       text: getString(record, "text") ?? "",
+      sentBy: getString(record, "sentBy"),
     };
     const attachments = normalizeComposerAttachments(record.attachments);
     if (attachments !== undefined) {

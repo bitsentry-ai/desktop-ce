@@ -1782,6 +1782,7 @@ export class AgentRuntimeService {
     if (session === undefined) {
       return this.startOrRestore({
         prompt: input.message,
+        sentBy: input.sentBy,
         attachments: input.attachments,
         llm: input.llm,
         runbookContext: input.runbookContext,
@@ -1871,6 +1872,7 @@ export class AgentRuntimeService {
         startedAt: startedAt.toISOString(),
         runtimeState: 'RUNNING',
         prompt: input.prompt,
+        sentBy: input.sentBy,
         attachments: toSnapshotAttachments(input.attachments),
       }),
     })
@@ -1960,6 +1962,7 @@ export class AgentRuntimeService {
     })
     session.snapshot = appendPromptToThreadSnapshot(session.snapshot, {
       prompt: input.message,
+      sentBy: input.sentBy,
       attachments: toSnapshotAttachments(input.attachments),
       runtimeState: session.state,
     })
@@ -2974,9 +2977,12 @@ export class AgentRuntimeService {
     this.publishQueue(session)
   }
 
-  /** A coding agent steer carries text only, so a message with attachments waits for the next turn. */
+  /**
+   * A coding agent steer carries text only, so a message with attachments waits for the next turn. A message from
+   * another app waits too: a steer gets the access level of the running turn, which can be full access.
+   */
   private canSteerMessage(session: AgentSession, input: AgentSendInput): boolean {
-    return session.activeTurnSteer === undefined || (input.attachments?.length ?? 0) === 0
+    return input.sentBy === undefined && (session.activeTurnSteer === undefined || (input.attachments?.length ?? 0) === 0)
   }
 
   /**
@@ -3057,6 +3063,7 @@ export class AgentRuntimeService {
       attachments: toSnapshotAttachments(entry.input.attachments),
       queuedAt: entry.queuedAt,
       steer,
+      sentBy: entry.input.sentBy,
     })
     const queuedMessages = [
       ...session.pendingSteers.map((entry) => toQueuedMessage(entry, true)),
@@ -3647,7 +3654,7 @@ export class AgentRuntimeService {
       },
       getTypedText: () => session.snapshot.messages
         .flatMap((message) => {
-          if (message.kind !== 'user' || isCustomerReportChatMessage(message.text)) return []
+          if (message.kind !== 'user' || message.sentBy !== undefined || isCustomerReportChatMessage(message.text)) return []
           const { citations, prompt } = separateCitations(message.text)
           return [prompt, ...citations.map((citation) => citation.comment ?? '')]
         })
@@ -3716,14 +3723,14 @@ export class AgentRuntimeService {
     return { onToolEvent: (event: HostToolEvent) => this.observeHostToolEvent(session, event) }
   }
 
-  /** The quote check reads the engineer's messages in this session; the device's zone reads a typed time. */
+  /** The quote check reads what the engineer, not another app, wrote in this session; the device's zone reads a typed time. */
   private customerReportIntakePort(threadId: string, session: AgentSession): CustomerReportIntakePort {
     return {
       start: (start) => {
         const connectorRuntime = this.connectorRuntime
         if (connectorRuntime === undefined) throw new Error('Connector runtime is unavailable.')
         const engineerMessages = session.snapshot.messages.flatMap((message) => {
-          if (message.kind !== 'user') return []
+          if (message.kind !== 'user' || message.sentBy !== undefined) return []
           return [isCustomerReportChatMessage(message.text) ? message.text : readChatMessageText(threadMessageToLlmMessage(message)?.content ?? '')]
         })
         return connectorRuntime.getCustomerReportIntake().start(threadId, { start, timeZone: deviceTimeZone(), engineerMessages })

@@ -14,7 +14,7 @@ BitSentry Desktop Community Edition (Apache-2.0): an Electron app for on-call en
 ## Constraints
 
 - Credentials, runbooks, chats and history stay on the user's machine, with secrets in the OS keychain or encrypted storage, never in plain files or logs. Requests go only to hosts, endpoints, connectors and model providers the user configured.
-- The host tool endpoint binds to `127.0.0.1` only (`docs/architecture/stateless-mcp-host.md`).
+- The host tool endpoint and the server for other apps bind to `127.0.0.1` only (`docs/architecture/stateless-mcp-host.md`).
 - User-visible strings go through `@bitsentry-ce/i18n`, in every locale under `packages/i18n/src/locales`.
 - IPC payload schemas live in `packages/core/src/features/desktop/desktop-ipc-payload-schemas.ts`; every RPC channel needs one (`apps/desktop/src/__tests__/ipc-schema-parity.spec.ts`).
 - Keep the edition checks in `packages/core/src/features/runbooks/desktop-runbook-execution.service.ts`: CE refuses remote model providers, and Pro shares this executor.

@@ -15,11 +15,13 @@ import type {
   ChatMessage,
 } from "../../chat/types";
 import type { AgentServicePort } from "../../services/contracts";
+import { getDesktopApi } from "../../services/desktop-api";
 import { createComposerQueueEditor, sameSessionQueue, sessionQueueFromSnapshot, type SessionQueueState } from "../../chat/useComposerQueue";
 import {
   applyMessageUpdate,
   getIncidentPreviewFromMessages,
   normalizeIncidentPreview,
+  normalizeIncidents,
   reconcileMessages,
   updateIncidentTokenUsage,
 } from "./incidentNormalize";
@@ -325,6 +327,11 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     }
     applySnapshotToIncident(incident.id, snapshot, payload.sequence, false, isSettlingEvent(payload.event));
   });
+  const stopChanges = getDesktopApi()?.incidents?.onChanged?.((change) => {
+    const { incidents, patch, upsert } = useIncidentListStore.getState();
+    if (incidents.some((row) => row.id === change.id)) patch(change.id, { sessionId: change.sessionId });
+    else if (change.title !== undefined) normalizeIncidents([change]).forEach(upsert);
+  });
   const loadList = async (): Promise<void> => {
     if (!open || listLoadInFlight || !hasDesktopIncidentsApi() || useIncidentSessionStore.getState().local || useIncidentListStore.getState().loadedFrom === "desktop") return;
     listLoadInFlight = true;
@@ -443,6 +450,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     open = false;
     if (listRetry !== undefined) clearTimeout(listRetry);
     stopEvents();
+    stopChanges?.();
     stopListReconciliation();
     stopIncidents();
     stopMessages();

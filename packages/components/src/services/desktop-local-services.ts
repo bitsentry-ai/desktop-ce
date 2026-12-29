@@ -56,6 +56,7 @@ import type {
   DesktopMcpRefreshToolsResult,
   DiscoveredAgentMcpServer,
 } from '../settings/mcp-servers-client'
+import type { McpAccessState } from '../settings/mcp-access-client'
 
 export type DesktopIpcInvoke = <T = unknown>(channel: string, payload?: unknown) => Promise<T>
 
@@ -342,6 +343,12 @@ export function createDesktopLocalBitsentryServices({
         complete: (id, callbackUrl) => ipcInvoke<{ signedInAt: string }>('mcpServers:completeOAuth', { id, callbackUrl }),
         signOut: (id) => ipcInvoke<{ signedOut: boolean }>('mcpServers:signOutOAuth', { id }),
       },
+    },
+    mcpAccess: {
+      get: () => ipcInvoke<McpAccessState>('mcpAccess:get', {}),
+      createKey: (name) => ipcInvoke<{ key: string }>('mcpAccess:createKey', { name }),
+      deleteKey: async (id) => { await ipcInvoke('mcpAccess:deleteKey', { id }) },
+      changePort: async () => { await ipcInvoke('mcpAccess:changePort', {}) },
     },
 
     llmProviders: {

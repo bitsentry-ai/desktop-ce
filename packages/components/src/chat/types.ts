@@ -74,6 +74,8 @@ export type ChatMessage =
       id?: string;
       kind: "user";
       text: string;
+      /** The other app that wrote this message, by the name of its key. */
+      sentBy?: string;
       attachments?: ComposerAttachment[];
     }
   | {
@@ -96,6 +98,8 @@ export interface AgentQueuedMessage {
   queuedAt: string;
   /** Waiting to join the running turn as a steer rather than to run after it. */
   steer?: boolean;
+  /** The other app that wrote this message, by the name of its key. */
+  sentBy?: string;
 }
 
 export interface AgentThreadSnapshot {

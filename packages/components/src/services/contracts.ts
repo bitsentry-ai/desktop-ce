@@ -1,5 +1,6 @@
 import type { JsonObject } from '../json.types'
 import type { ConnectorConnection, ConnectorConnectionInput } from "@bitsentry-ce/core/features/connectors";
+import type { McpAccessClientPort } from "../settings/mcp-access-client";
 import type { McpServersClientPort } from "../settings/mcp-servers-client";
 import type {
   AccessLevel,
@@ -1538,6 +1539,7 @@ export interface BitsentryServicePorts {
   errorSources?: ErrorSourcesServicePort;
   connectors?: ConnectorsServicePort;
   mcpServers?: McpServersClientPort;
+  mcpAccess?: McpAccessClientPort;
   runbooks: RunbooksServicePort;
   agent?: AgentServicePort;
   llmProviders?: LLMProviderServicePort;

@@ -401,6 +401,8 @@ export function createDesktopBitsentryApi({
         bridge.invoke<{ ok: true }>('incidents:saveThread', { thread }),
       appendThreadMessages: async (threadId: string, messages: unknown[]) =>
         bridge.invoke<{ ok: true }>('incidents:appendThreadMessages', { threadId, messages }),
+      onChanged: (callback: (change: { id: string; sessionId: string } & Partial<IncidentThreadMetadata>) => void): (() => void) =>
+        createSubscription(bridge, 'bitsentry:incidents:changed', callback),
     },
     updater: {
       getState: () => bridge.invoke<UpdaterState>('bitsentry:updater:getState'),

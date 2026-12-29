@@ -198,6 +198,7 @@ export function createAgentThreadSnapshot(input: {
   runtimeState: AgentSessionState;
   threadState?: AgentSessionState;
   prompt: string;
+  sentBy?: string;
   attachments?: ComposerAttachment[];
 }): AgentThreadSnapshot {
   return {
@@ -211,6 +212,7 @@ export function createAgentThreadSnapshot(input: {
         id: crypto.randomUUID(),
         kind: "user",
         text: input.prompt,
+        sentBy: input.sentBy,
         attachments: input.attachments,
       },
       createAgentMessage(),
@@ -222,6 +224,7 @@ export function appendPromptToThreadSnapshot(
   snapshot: AgentThreadSnapshot,
   input: {
     prompt: string;
+    sentBy?: string;
     attachments?: ComposerAttachment[];
     runtimeState?: AgentSessionState;
   },
@@ -237,6 +240,7 @@ export function appendPromptToThreadSnapshot(
         id: crypto.randomUUID(),
         kind: "user",
         text: input.prompt,
+        sentBy: input.sentBy,
         attachments: input.attachments,
       },
       createAgentMessage(),

@@ -34,7 +34,7 @@ const HTTP_KEEP_ALIVE_TIMEOUT_MS = 45_000
 const HTTP_HEADERS_TIMEOUT_MS = 46_000
 const MAX_MCP_REQUEST_BODY_BYTES = 1024 * 1024
 const MAX_POOLED_SERVERS_PER_PROFILE = 16
-const BODY_TOO_LARGE = 'MCP request body exceeds the 1 MiB limit'
+export const BODY_TOO_LARGE = 'MCP request body exceeds the 1 MiB limit'
 export const HOST_MCP_SERVER_NAME = 'bitsentry'
 
 export interface HostMcpEndpoint {
@@ -113,7 +113,7 @@ function hashToken(token: string): Buffer {
   return hash('sha256', token, 'buffer')
 }
 
-function sendJson(
+export function sendJson(
   response: ServerResponse,
   statusCode: number,
   payload: JsonObject,
@@ -127,11 +127,11 @@ function sendJson(
   response.end(JSON.stringify(payload))
 }
 
-function readBearerToken(authorization: string | undefined): string | undefined {
+export function readBearerToken(authorization: string | undefined): string | undefined {
   return authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined
 }
 
-function readMcpRequestBody(request: IncomingMessage): Promise<JsonValue | undefined> {
+export function readMcpRequestBody(request: IncomingMessage): Promise<JsonValue | undefined> {
   if (request.method !== 'POST') return Promise.resolve(undefined)
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []

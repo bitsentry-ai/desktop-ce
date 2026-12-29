@@ -240,6 +240,7 @@ export type ChatMessage =
       id?: string
       kind: 'user'
       text: string
+      sentBy?: string
       attachments?: AgentChatAttachment[]
     }
   | {
@@ -264,6 +265,7 @@ export interface AgentQueuedMessage {
   queuedAt: string
   /** Waiting to join the running turn as a steer rather than to run after it. */
   steer?: boolean
+  sentBy?: string
 }
 
 export interface AgentThreadSnapshot {
@@ -378,6 +380,8 @@ export type AgentEventData =
  */
 export interface AgentStartInput {
   prompt: string
+  /** The other app that wrote the prompt, by the name of its key. Such text never counts as typed by the engineer. */
+  sentBy?: string
   timeoutMs?: number  // Default: 300000 (5 minutes) for thinking models
   attachments?: AgentChatAttachment[]
   llm?: AgentLlmSelection
@@ -404,6 +408,8 @@ export type AgentMessageDelivery = z.infer<typeof agentMessageDeliverySchema>
 
 export interface AgentSendInput {
   message: string
+  /** The other app that wrote the message, by the name of its key. Such text never counts as typed by the engineer. */
+  sentBy?: string
   sessionId?: string  // Optional: continue existing session
   delivery?: AgentMessageDelivery
   attachments?: AgentChatAttachment[]

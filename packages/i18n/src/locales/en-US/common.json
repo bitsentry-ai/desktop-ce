@@ -474,6 +474,7 @@
   "common.incidents.queue.steerTooltip": "Send as a steer instead",
   "common.incidents.queue.steering": "Waiting to steer",
   "common.incidents.queue.title": "Queued",
+  "common.incidents.sentBy": "Sent by {{name}}",
   "common.incidents.sessionCancelled": "— session cancelled",
   "common.incidents.sessionInterrupted": "— interrupted before the response finished",
   "common.incidents.showArtifacts": "Show artifacts",

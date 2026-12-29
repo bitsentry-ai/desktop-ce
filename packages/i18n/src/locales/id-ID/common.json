@@ -474,6 +474,7 @@
   "common.incidents.queue.steerTooltip": "Kirim sebagai arahan",
   "common.incidents.queue.steering": "Menunggu untuk mengarahkan",
   "common.incidents.queue.title": "Dalam antrean",
+  "common.incidents.sentBy": "Dikirim oleh {{name}}",
   "common.incidents.sessionCancelled": "— sesi dibatalkan",
   "common.incidents.sessionInterrupted": "— terputus sebelum respons selesai",
   "common.incidents.showArtifacts": "Tampilkan artefak",
