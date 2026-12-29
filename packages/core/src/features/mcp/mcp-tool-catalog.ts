@@ -40,6 +40,20 @@ interface NormalizedMcpTool<Mode> {
   utf8SchemaBytes: number;
 }
 
+/**
+ * Whether the top-level argument names can fit a tool's schema, so a call that cannot work never waits for an approval.
+ * A schema this check cannot decide fits.
+ */
+export function mcpArgumentNamesFit(schema: JsonObject | undefined, args: JsonObject): boolean {
+  const { $ref, properties, required, additionalProperties, patternProperties } = schema ?? {};
+  if ($ref !== undefined || !isRecord(properties)) return true;
+  const hasDefault = (name: string) => isRecord(properties[name]) && Object.hasOwn(properties[name], "default");
+  const isMissing = (name: JsonValue) => typeof name === "string" && !Object.hasOwn(args, name) && !hasDefault(name);
+  if (Array.isArray(required) && required.some(isMissing)) return false;
+  const isClosed = additionalProperties === false && patternProperties === undefined;
+  return !isClosed || Object.keys(args).every((name) => Object.hasOwn(properties, name));
+}
+
 /** Reads every page of `tools/list`. Two tools with one name are refused, because a policy could not tell them apart. */
 export async function listAllMcpTools(
   readPage: (params: JsonObject) => Promise<ToolsPage>,

@@ -31,6 +31,10 @@ function readRequests(message: ChatMessage | undefined): ApprovalRequest[] {
   }
   return [...byId.values()];
 }
+/** True while the message holds an external MCP tool call that waits for the engineer. */
+export function hasMcpToolApproval(message: ChatMessage | undefined): boolean {
+  return readRequests(message).length > 0;
+}
 function ApprovalCard({ req, onDecide, onSettled }: { req: ApprovalRequest; onDecide: McpToolApprovalProps["onDecide"]; onSettled: (id: string, text: string | null) => void }) {
   const { t } = useTranslation();
   const safe = markHiddenCharacters(req);

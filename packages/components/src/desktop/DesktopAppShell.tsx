@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { loadNamespaces } from '@bitsentry-ce/i18n'
+import { BELOW_PAGE_HEADER_PX } from '../layout/TopBar'
 import { Toaster } from '../ui/toaster'
 import { Toaster as Sonner } from '../ui/sonner'
 import { TooltipProvider } from '../ui/tooltip'
@@ -49,8 +50,9 @@ export function DesktopAppShell({
         />
         <OfflineIndicator getDesktopConnectionStatus={getDesktopConnectionStatus} />
         <UpdateBanner />
-        <Toaster />
-        <Sonner />
+        {/* Below the page header, so a toast never covers Send or a button in the header. */}
+        <Toaster viewportStyle={{ top: BELOW_PAGE_HEADER_PX, bottom: 'auto' }} />
+        <Sonner position="top-right" offset={{ top: BELOW_PAGE_HEADER_PX }} />
         <Suspense fallback={null}>
           <Routes>
             <Route path="/app-settings" element={<AppSettingsPage />} />

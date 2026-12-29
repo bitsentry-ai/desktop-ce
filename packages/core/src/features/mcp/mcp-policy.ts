@@ -17,6 +17,7 @@ const mcpAccessLevelSchema = z.enum(["auto-accept-edits", "full-access"]);
 export type McpAccessLevel = z.infer<typeof mcpAccessLevelSchema>;
 const mcpFailureCodeSchema = z.enum(["invalid_arguments", "tool_not_found", "server_disabled", "server_unreachable", "policy_denied", "approval_required", "auth_required", "timeout", "response_too_large", "redirect_blocked", "protocol_error", "execution_failed", "circuit_open"]);
 export type McpFailureCode = z.infer<typeof mcpFailureCodeSchema>;
+export const MCP_ARGUMENT_NAMES_ERROR = "The argument names do not match the tool's schema. Nothing ran. Read the tool's schema, then call it again.";
 const mcpExecutionCertaintySchema = z.enum(["not_run", "may_have_run"]);
 export type McpExecutionCertainty = z.infer<typeof mcpExecutionCertaintySchema>;
 export interface McpToolFailure { ok: false; code: McpFailureCode; certainty: McpExecutionCertainty; message: string; remediation?: string; riskLevel?: RiskLevel; serverId?: string; configRevision?: number; }

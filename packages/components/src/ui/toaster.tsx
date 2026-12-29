@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { useToast } from "../hooks/use-toast";
 import {
   Toast,
@@ -8,7 +9,7 @@ import {
   ToastViewport,
 } from "@bitsentry-ce/components/ui/toast";
 
-export function Toaster() {
+export function Toaster({ viewportStyle }: { viewportStyle?: CSSProperties }) {
   const { toasts, dismiss } = useToast();
 
   return (
@@ -29,7 +30,7 @@ export function Toaster() {
           </Toast>
         );
       })}
-      <ToastViewport />
+      <ToastViewport style={viewportStyle} />
     </ToastProvider>
   );
 }

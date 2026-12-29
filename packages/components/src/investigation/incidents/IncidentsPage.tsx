@@ -79,8 +79,8 @@ import {
   saveProviderLock,
 } from "./incidentStorage";
 import { IncidentComposer } from "./IncidentComposer";
-import { RunbookRunApproval } from "./RunbookRunApproval";
-import { McpToolApproval } from "./McpToolApproval";
+import { hasRunbookRunApproval, RunbookRunApproval } from "./RunbookRunApproval";
+import { hasMcpToolApproval, McpToolApproval } from "./McpToolApproval";
 import { ComposerBlockedNotice } from "../../chat/ComposerBlockedNotice";
 import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { stopThread, TurnStopContext, useIsStopping } from "../../chat/turnStop";
@@ -166,6 +166,21 @@ function IncidentCreatedAgo({ createdAt }: { createdAt: string }) {
   const { t } = useTranslation();
   const now = useNow();
   return shortRelativeTime(createdAt, t, now);
+}
+
+function waitsForApproval({
+  state,
+  isArchivedIncident,
+  message,
+  agent,
+}: {
+  state: AgentSessionState;
+  isArchivedIncident: boolean;
+  message: ChatMessage | undefined;
+  agent: ReturnType<typeof useAgentService>;
+}): boolean {
+  if (state === "RUNNING" || isArchivedIncident) return false;
+  return hasRunbookRunApproval(message) || (agent.decideMcpToolCall !== undefined && hasMcpToolApproval(message));
 }
 
 function IncidentPendingApprovals({
@@ -906,6 +921,7 @@ export default function IncidentsPage({
   // ── Chat view ─────────────────────────────────────────────────────────────
   const messagesTopSpacerClass = isArchivedIncident ? "h-28" : "h-6";
   const lastMessage: ChatMessage | undefined = rawMessages[rawMessages.length - 1];
+  const needsApproval = waitsForApproval({ state: incidentState, isArchivedIncident, message: lastMessage, agent });
   const showScrollIndicator =
     scrolledUpIncidentId !== null && scrolledUpIncidentId === activeId && rawMessages.length > 0;
 
@@ -933,7 +949,7 @@ export default function IncidentsPage({
                 <div className="flex items-center" title={t("common.incidentDetail.incidentStatus")}>
                   <div data-tour="incidents-status">
                     <ResponseStalledBadge messages={rawMessages}>
-                      <StatusPill state={incidentState} interrupted={isLastAgentTurnInterrupted(rawMessages)} scoped />
+                      <StatusPill state={incidentState} interrupted={isLastAgentTurnInterrupted(rawMessages)} scoped needsInput={needsApproval} />
                     </ResponseStalledBadge>
                   </div>
                 </div>

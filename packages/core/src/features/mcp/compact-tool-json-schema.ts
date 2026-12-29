@@ -117,7 +117,8 @@ function mergeTaggedBranches(branches: readonly JsonObject[], tagKey: string): J
   );
   const merged: JsonObject = { type: "object", properties: Object.fromEntries(properties) };
   if (required.length > 0) merged.required = required;
-  if (branches.every((branch) => branch.additionalProperties === false)) merged.additionalProperties = false;
+  const isClosed = (branch: JsonObject) => branch.additionalProperties === false && branch.patternProperties === undefined;
+  if (branches.every(isClosed)) merged.additionalProperties = false;
   return merged;
 }
 
