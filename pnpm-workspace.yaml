@@ -1,12 +1,14 @@
 packages:
   - 'apps/*'
   - 'packages/*'
-  - 'packages/plugins/*'
+  - 'packages/connectors/*'
   # These submodules install/build independently using their own lockfiles.
-  - '!packages/plugins/itop'
-  - '!packages/plugins/outline'
-  - '!packages/plugins/workos'
+  - '!packages/connectors/itop'
+  - '!packages/connectors/outline'
+  - '!packages/connectors/workos'
   - 'packages/electron-trpc/packages/*'
+  # Git leaves this folder of the renamed connector SDK behind in an existing checkout.
+  - '!packages/plugin-sdk'
 supportedArchitectures:
   cpu:
     - current

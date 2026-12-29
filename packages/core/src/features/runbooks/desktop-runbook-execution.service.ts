@@ -41,8 +41,8 @@ import {
   runOrchestratedOperation,
 } from "../agent-runtime/shared/effect-orchestration";
 import type { ExternalSourceRunbookQueryExecutor } from "../error-sources/desktop-external-source-runbook-query-service";
-import { createDesktopNodePluginRuntimeService } from "../plugins/desktop-plugin-runtime.node";
-import type { DesktopPluginRuntimeService } from "../plugins/desktop-plugin-registry";
+import { createDesktopNodeConnectorRuntimeService } from "../connectors/desktop-connector-runtime.node";
+import type { DesktopConnectorRuntimeService } from "../connectors/desktop-connector-registry";
 import type { DesktopGlobalVariablesService } from "./desktop-global-variables-service";
 import type {
   ExecutionSnapshotEventOutcome,
@@ -80,7 +80,7 @@ const MAX_AI_TOOL_ITERATIONS = 8;
 const MAX_STEP_OUTPUT_LENGTH = 50_000;
 const HTTP_STEP_TIMEOUT_MS = 30_000;
 const EXTERNAL_SOURCE_STEP_TIMEOUT_MS = 60_000;
-const PLUGIN_ACTION_STEP_TIMEOUT_MS = 60_000;
+const CONNECTOR_ACTION_STEP_TIMEOUT_MS = 60_000;
 const RUNBOOK_SHELL_STEP_TIMEOUT_MS = 300_000;
 const RUNBOOK_LLM_STEP_TIMEOUT_MS = 300_000;
 const STEP_EMIT_THROTTLE_MS = 250;
@@ -527,7 +527,7 @@ export class RunbookExecutionService {
     private readonly windowGetter: () => RunbookExecutionWindowPort | null,
     options: { httpTimeoutMs?: number; edition: RunbookExecutionEdition },
     private readonly localAiProvider?: RunbookExecutionLocalAiProvider,
-    private readonly pluginRuntime: DesktopPluginRuntimeService = createDesktopNodePluginRuntimeService(),
+    private readonly connectorRuntime: DesktopConnectorRuntimeService = createDesktopNodeConnectorRuntimeService(),
   ) {
     const parsedEdition = runbookExecutionEditionSchema.safeParse(options?.edition);
     if (!parsedEdition.success) {
@@ -1187,11 +1187,11 @@ export class RunbookExecutionService {
           action.logFilter,
           await this.executeHttpStep(session, action, actionIndex, parameters),
         );
-      case "plugin":
+      case "connector":
         return this.applyConfiguredLogFilter(
           session,
           action.logFilter,
-          await this.executePluginStep(
+          await this.executeConnectorStep(
             session,
             action,
             actionIndex,
@@ -1214,42 +1214,42 @@ export class RunbookExecutionService {
     }
   }
 
-  private async executePluginStep(
+  private async executeConnectorStep(
     session: RunbookExecutionSession,
     action: RunbookActionRecord,
     actionIndex: number,
     parameters: RunbookActionParameter[],
   ): Promise<ExecutedStepResult> {
-    const pluginId = action.pluginId?.trim();
-    if (pluginId === undefined || pluginId.length === 0) {
-      throw new Error("Plugin action is missing a selected plugin");
+    const connectorId = action.connectorId?.trim();
+    if (connectorId === undefined || connectorId.length === 0) {
+      throw new Error("Connector action is missing a selected connector");
     }
 
-    const pluginActionId = action.pluginActionId?.trim();
-    if (pluginActionId === undefined || pluginActionId.length === 0) {
-      throw new Error("Plugin action is missing a selected plugin action");
+    const connectorActionId = action.connectorActionId?.trim();
+    if (connectorActionId === undefined || connectorActionId.length === 0) {
+      throw new Error("Connector action is missing a selected connector action");
     }
 
     const auth = this.resolveOptionalJsonTemplate(
       session,
-      action.pluginAuth,
-      "Plugin auth JSON",
+      action.connectorAuth,
+      "Connector auth JSON",
       parameters,
     );
     const input = this.resolveOptionalJsonTemplate(
       session,
-      action.pluginInput,
-      "Plugin input JSON",
+      action.connectorInput,
+      "Connector input JSON",
       parameters,
     );
 
     this.setStepInput(session, actionIndex, {
-      actionType: "plugin",
-      pluginId,
-      pluginActionId,
-      hasPluginAuth: action.pluginAuth !== undefined,
-      pluginInputTemplate: action.pluginInput,
-      pluginInput: session.redactor.redactWithNumbers(input?.value),
+      actionType: "connector",
+      connectorId,
+      connectorActionId,
+      hasConnectorAuth: action.connectorAuth !== undefined,
+      connectorInputTemplate: action.connectorInput,
+      connectorInput: session.redactor.redactWithNumbers(input?.value),
       parameterValues: session.redactedParameterValues,
     });
     addSharedStepTemplateWarnings(
@@ -1260,16 +1260,16 @@ export class RunbookExecutionService {
     this.recordActivity(session);
     await this.emitSnapshot(session);
 
-    const deadlineAt = Date.now() + PLUGIN_ACTION_STEP_TIMEOUT_MS;
+    const deadlineAt = Date.now() + CONNECTOR_ACTION_STEP_TIMEOUT_MS;
     const result = await runOrchestratedOperation({
-      operation: "Plugin action",
+      operation: "Connector action",
       signal: session.abortController.signal,
-      timeoutMs: PLUGIN_ACTION_STEP_TIMEOUT_MS,
+      timeoutMs: CONNECTOR_ACTION_STEP_TIMEOUT_MS,
       execute: (signal) =>
-        this.pluginRuntime.executeAction(
+        this.connectorRuntime.executeAction(
           {
-            pluginId,
-            actionId: pluginActionId,
+            connectorId,
+            actionId: connectorActionId,
             auth: auth?.value ?? {},
             input: input?.value ?? {},
           },
@@ -1284,18 +1284,18 @@ export class RunbookExecutionService {
 
     if (!result.ok) {
       throw new Error(
-        this.formatPluginFailure(pluginId, pluginActionId, result),
+        this.formatConnectorFailure(connectorId, connectorActionId, result),
       );
     }
 
     return {
-      output: this.formatPluginSuccess(result),
+      output: this.formatConnectorSuccess(result),
       metadata: {
         statusCode: result.status,
-        pluginId,
-        pluginActionId,
+        connectorId,
+        connectorActionId,
       },
-      structuredOutput: this.structuredPluginOutput(result.data),
+      structuredOutput: this.structuredConnectorOutput(result.data),
     };
   }
 
@@ -1836,12 +1836,12 @@ export class RunbookExecutionService {
     };
   }
 
-  private formatPluginSuccess(result: {
+  private formatConnectorSuccess(result: {
     summary: string;
     data?: unknown;
   }): string {
     const parts = [result.summary.trim()];
-    const serializedData = this.formatPluginResultData(result.data);
+    const serializedData = this.formatConnectorResultData(result.data);
     if (serializedData !== undefined) {
       parts.push("", serializedData);
     }
@@ -1849,8 +1849,8 @@ export class RunbookExecutionService {
     return parts.join("\n").trim();
   }
 
-  private formatPluginFailure(
-    pluginId: string,
+  private formatConnectorFailure(
+    connectorId: string,
     actionId: string,
     result: {
       status: number;
@@ -1858,7 +1858,7 @@ export class RunbookExecutionService {
     },
   ): string {
     const summary = result.summary.trim();
-    const prefix = `Plugin action "${pluginId}/${actionId}" failed with status ${String(result.status)}`;
+    const prefix = `Connector action "${connectorId}/${actionId}" failed with status ${String(result.status)}`;
     if (summary.length === 0) {
       return prefix;
     }
@@ -1866,7 +1866,7 @@ export class RunbookExecutionService {
     return `${prefix}: ${summary}`;
   }
 
-  private formatPluginResultData(data: unknown): string | undefined {
+  private formatConnectorResultData(data: unknown): string | undefined {
     if (data === undefined || data === null) {
       return undefined;
     }
@@ -1883,11 +1883,11 @@ export class RunbookExecutionService {
     try {
       return JSON.stringify(data, null, 2);
     } catch {
-      return `[unserializable plugin result: ${Object.prototype.toString.call(data)}]`;
+      return `[unserializable connector result: ${Object.prototype.toString.call(data)}]`;
     }
   }
 
-  private structuredPluginOutput(
+  private structuredConnectorOutput(
     data: unknown,
   ): JsonObject | undefined {
     if (data === null || typeof data !== "object" || Array.isArray(data)) {

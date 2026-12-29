@@ -1,43 +1,43 @@
 [submodule "packages/electron-trpc"]
 	path = packages/electron-trpc
 	url = git@github.com:bitsentry-ai/electron-trpc.git
-[submodule "packages/plugin-sdk"]
-	path = packages/plugin-sdk
-	url = git@github.com:bitsentry-ai/-bitsentry-plugin-sdk.git
+[submodule "packages/connector-sdk"]
+	path = packages/connector-sdk
+	url = git@github.com:bitsentry-ai/bitsentry-connector-sdk.git
 	branch = main
-[submodule "packages/plugins/github"]
-	path = packages/plugins/github
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-github.git
+[submodule "packages/connectors/github"]
+	path = packages/connectors/github
+	url = git@github.com:bitsentry-ai/bitsentry-connector-github.git
 	branch = main
-[submodule "packages/plugins/posthog"]
-	path = packages/plugins/posthog
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-posthog.git
+[submodule "packages/connectors/posthog"]
+	path = packages/connectors/posthog
+	url = git@github.com:bitsentry-ai/bitsentry-connector-posthog.git
 	branch = main
-[submodule "packages/plugins/sentry"]
-	path = packages/plugins/sentry
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-sentry.git
+[submodule "packages/connectors/sentry"]
+	path = packages/connectors/sentry
+	url = git@github.com:bitsentry-ai/bitsentry-connector-sentry.git
 	branch = main
-[submodule "packages/plugins/wazuh"]
-	path = packages/plugins/wazuh
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-wazuh.git
+[submodule "packages/connectors/wazuh"]
+	path = packages/connectors/wazuh
+	url = git@github.com:bitsentry-ai/bitsentry-connector-wazuh.git
 	branch = main
-[submodule "packages/plugins/linux-cve-status"]
-	path = packages/plugins/linux-cve-status
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-linux-cve-status.git
+[submodule "packages/connectors/linux-cve-status"]
+	path = packages/connectors/linux-cve-status
+	url = git@github.com:bitsentry-ai/bitsentry-connector-linux-cve-status.git
 	branch = main
-[submodule "packages/plugins/linux-cve-remediate"]
-	path = packages/plugins/linux-cve-remediate
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-linux-cve-remediate.git
+[submodule "packages/connectors/linux-cve-remediate"]
+	path = packages/connectors/linux-cve-remediate
+	url = git@github.com:bitsentry-ai/bitsentry-connector-linux-cve-remediate.git
 	branch = main
-[submodule "packages/plugins/itop"]
-	path = packages/plugins/itop
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-itop.git
+[submodule "packages/connectors/itop"]
+	path = packages/connectors/itop
+	url = git@github.com:bitsentry-ai/bitsentry-connector-itop.git
 	branch = main
-[submodule "packages/plugins/outline"]
-	path = packages/plugins/outline
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-outline.git
+[submodule "packages/connectors/outline"]
+	path = packages/connectors/outline
+	url = git@github.com:bitsentry-ai/bitsentry-connector-outline.git
 	branch = main
-[submodule "packages/plugins/workos"]
-	path = packages/plugins/workos
-	url = git@github.com:bitsentry-ai/bitsentry-plugin-workos.git
+[submodule "packages/connectors/workos"]
+	path = packages/connectors/workos
+	url = git@github.com:bitsentry-ai/bitsentry-connector-workos.git
 	branch = main

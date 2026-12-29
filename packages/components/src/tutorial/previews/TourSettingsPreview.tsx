@@ -54,9 +54,9 @@ export default function TourSettingsPreview() {
         <div className="space-y-10">
           <section data-tour="settings-external-sources" className="space-y-4">
             <div className="flex items-start justify-between gap-4">
-              <SectionHeader title="Plugins" description="Connect code-plugin sources for runbook queries." />
+              <SectionHeader title="Connectors" description="Let runbooks query other systems." />
               <button className="rounded-md border border-border px-3 py-1.5 text-xs font-medium">
-                Install Plugin
+                Install connector
               </button>
             </div>
             <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
@@ -160,7 +160,7 @@ export default function TourSettingsPreview() {
           <section data-tour="settings-help" className="space-y-4">
             <SectionHeader title="Help" description="Replay guided tours and onboarding walkthroughs." />
             <div className="rounded-lg border border-border divide-y divide-border">
-              {["Settings Tour", "Runbook Creation Tour", "Plugins Tour"].map((label) => (
+              {["Settings Tour", "Runbook Creation Tour", "Connectors Tour"].map((label) => (
                 <div key={label} className="flex items-center justify-between px-4 py-3">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-primary" />

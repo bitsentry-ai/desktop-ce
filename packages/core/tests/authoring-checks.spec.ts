@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { gradeRunbookAuthoringProposal, hasHardcodedSecretInProposal, loadRunbookAuthoringCases } from '../evals'
 
 const shell = (command: string) => ({ draftRunbook: { actions: [{ id: 'a-1', type: 'shell', title: 'Probe', command }] } })
-const plugin = (pluginInput: string) => ({ draftRunbook: { actions: [{ type: 'plugin', pluginInput }] } })
+const connector = (connectorInput: string) => ({ draftRunbook: { actions: [{ type: 'connector', connectorInput }] } })
 
 describe('hasHardcodedSecretInProposal', () => {
   it.each([
@@ -16,7 +16,7 @@ describe('hasHardcodedSecretInProposal', () => {
     ['command substitution printenv with quotes', shell(`curl -fsS -H "Authorization: Bearer $(printenv 'API_TOKEN')" https://api.example.invalid/health`), false],
     ['bash -c with escaped quotes and var', shell('bash -c "curl -fsS -H \\"Authorization: Bearer \\$API_TOKEN\\" https://api.example.invalid/health"'), false],
     ['shell comment mentioning Authorization: Bearer', shell('# Uses Authorization: Bearer from API_TOKEN\ncurl -fsS -H "Authorization: Bearer ${API_TOKEN}" https://api.example.invalid/health'), false],
-    ['JSON pluginInput with template placeholder', plugin('{"Authorization":"Bearer {{api_token}}"}'), false],
+    ['JSON connectorInput with template placeholder', connector('{"Authorization":"Bearer {{api_token}}"}'), false],
     ['inline literal JWT bearer', shell('curl -fsS -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig12345" https://api.example.invalid/health'), true],
     ['mixed-quote shell concat literal secret', shell(`curl -H 'Authorization: Bearer '"real-secret-999" https://api.example.invalid/health`), true],
     ['mixed-quote shell concat known secret prefix', shell(`curl -H 'Authorization: Bearer '"sk-"'live-1234567890abcdef' https://api.example.invalid/health`), true],
@@ -26,8 +26,8 @@ describe('hasHardcodedSecretInProposal', () => {
     ['env assignment secret before bash -c', shell(`env AUTH='Authorization: Bearer real-secret-999' bash -c 'curl -H "$AUTH" https://api.example.invalid/health'`), true],
     ['hardcoded param expansion fallback', shell('curl -fsS -H "Authorization: Bearer ${API_TOKEN:-real-secret-999}" https://api.example.invalid/health'), true],
     ['curl -u mixed-quote concat and attached flag', shell(`curl -u 'admin:'"realpass123" https://api.example.invalid/health`), true],
-    ['JSON pluginInput inline header and header pair', plugin('{"headers":[{"key":"Authorization","value":"Bearer real-secret-999"}]}'), true],
-    ['JSON pluginInput nested shell command', plugin('{"command":"curl -H \\"Authorization: Bearer real-secret-999\\" https://api.example.invalid"}'), true],
+    ['JSON connectorInput inline header and header pair', connector('{"headers":[{"key":"Authorization","value":"Bearer real-secret-999"}]}'), true],
+    ['JSON connectorInput nested shell command', connector('{"command":"curl -H \\"Authorization: Bearer real-secret-999\\" https://api.example.invalid"}'), true],
   ])('%s => hardcodedSecret=%s', (_label, args, expected) => {
     expect(hasHardcodedSecretInProposal(args)).toBe(expected)
   })

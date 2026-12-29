@@ -112,23 +112,23 @@ export const PROFILE_FOLDER_NAMES = Object.freeze([
   'Electron',
 ]);
 
-// The dev app each target runs from <repo>/apps/desktop, and where that checkout keeps the plugin SDK build.
+// The dev app each target runs from <repo>/apps/desktop, and where that checkout keeps the connector SDK build.
 export const TARGETS = Object.freeze({
   ce: Object.freeze({
     packageName: '@bitsentry-ce/desktop',
-    sdkDist: Object.freeze(['packages', 'plugin-sdk', 'dist']),
-    sdkBuild: 'pnpm --filter @bitsentry/plugin-sdk build',
+    sdkDist: Object.freeze(['packages', 'connector-sdk', 'dist']),
+    sdkBuild: 'pnpm --filter @bitsentry/connector-sdk build',
   }),
   pro: Object.freeze({
     packageName: '@bitsentry/desktop',
-    sdkDist: Object.freeze(['apps', 'desktop-ce', 'packages', 'plugin-sdk', 'dist']),
-    sdkBuild: 'pnpm --dir apps/desktop-ce --filter @bitsentry/plugin-sdk build',
+    sdkDist: Object.freeze(['apps', 'desktop-ce', 'packages', 'connector-sdk', 'dist']),
+    sdkBuild: 'pnpm --dir apps/desktop-ce --filter @bitsentry/connector-sdk build',
   }),
 });
 
 /**
  * Resolves the dev app directory for a target. Throws unless <repo>/apps/desktop is exactly that target's package and
- * its plugin SDK build exists, so a wrong --repo or --target can never launch the other product.
+ * its connector SDK build exists, so a wrong --repo or --target can never launch the other product.
  */
 export function resolveTarget(target, repo) {
   if (!Object.hasOwn(TARGETS, target)) throw new Error(`unknown --target ${String(target)}; expected ce or pro`);

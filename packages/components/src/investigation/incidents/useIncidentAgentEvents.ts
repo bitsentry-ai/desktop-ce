@@ -27,7 +27,7 @@ import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncident
 import { useIncidentListStore } from "./incidentListStore";
 import { installIncidentListReconciliation, loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
-import { notifyIncidentPollingActivity } from "../IncidentIntegrationsRail";
+import { notifyIncidentPollingActivity } from "../IncidentConnectorsRail";
 import type { IncidentThread, SessionMessagesCache } from "./types";
 
 function findIncidentBySession(sessionId: string) {

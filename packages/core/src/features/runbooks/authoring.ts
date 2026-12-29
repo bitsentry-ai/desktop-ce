@@ -8,7 +8,7 @@ import type {
 } from "./desktop-runbook.types";
 import { isUsableParameterPattern, MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES } from "./desktop-runbook.types";
 import { isGoTemplateKeyword } from "./resolver";
-import type { DesktopPluginDescriptor } from "../plugins/plugins.types";
+import type { DesktopConnectorDescriptor } from "../connectors/connectors.types";
 import { resolveCatalogModel, resolveCatalogModelForProvider } from "../llm/modelCatalog";
 import { z } from "zod";
 
@@ -126,8 +126,8 @@ export type RunbookAuthoringProposal =
   | RunbookEditAuthoringProposal
   | RunbookCreateAuthoringProposal;
 
-export const CVE_FINDINGS_PLUGIN_ID = "linux-cve-status";
-export const CVE_FINDINGS_PLUGIN_ACTION_ID = "evaluate_remediation";
+export const CVE_FINDINGS_CONNECTOR_ID = "linux-cve-status";
+export const CVE_FINDINGS_CONNECTOR_ACTION_ID = "evaluate_remediation";
 export const CVE_FINDINGS_PARAMETER_KEY = "findings";
 
 export class RunbookProposalValidationError extends Error {
@@ -236,8 +236,8 @@ export interface RunbookTemplateAction {
   url?: string;
   headers?: Array<{ key: string; value: string }>;
   body?: string;
-  pluginInput?: string;
-  pluginAuth?: string;
+  connectorInput?: string;
+  connectorAuth?: string;
   query?: string;
   parameters?: Array<Pick<RunbookActionParameter, "key">>;
 }
@@ -253,15 +253,15 @@ const RUNBOOK_TEMPLATE_FIELDS = [
   "prompt",
   "url",
   "body",
-  "pluginInput",
-  "pluginAuth",
+  "connectorInput",
+  "connectorAuth",
   "query",
 ] as const;
 
 const DATA_FETCHING_ACTION_TYPES = new Set<RunbookActionType>([
   "shell",
   "http",
-  "plugin",
+  "connector",
   "external_source",
   "data_source_query",
   "telemetry_existing_entry",
@@ -322,7 +322,7 @@ function actionTextContainsFindingValues(
     action.prompt,
     action.command,
     action.body,
-    action.pluginInput,
+    action.connectorInput,
   ]
     .filter((value): value is string => typeof value === "string")
     .join("\n")
@@ -347,8 +347,8 @@ const WAZUH_EXISTING_RECORD_LOOKUPS = ["query_issues", "search_alerts", "summari
 /** A query that names a finding's CVE and package reads the existing record; it does not evaluate the finding. */
 function isExistingRecordLookup(action: RunbookActionRecord): boolean {
   return (
-    action.type === "plugin" &&
-    normalizeString(action.pluginId) === "wazuh" && WAZUH_EXISTING_RECORD_LOOKUPS.includes(normalizeString(action.pluginActionId))
+    action.type === "connector" &&
+    normalizeString(action.connectorId) === "wazuh" && WAZUH_EXISTING_RECORD_LOOKUPS.includes(normalizeString(action.connectorActionId))
   );
 }
 
@@ -374,16 +374,16 @@ function consumesFindings(
   );
 }
 
-function hasCveFindingsPlugin(actions: RunbookActionRecord[]): boolean {
+function hasCveFindingsConnector(actions: RunbookActionRecord[]): boolean {
   return actions.some(
     (action) =>
-      action.type === "plugin" &&
-      normalizeString(action.pluginId) === CVE_FINDINGS_PLUGIN_ID &&
-      normalizeString(action.pluginActionId) === CVE_FINDINGS_PLUGIN_ACTION_ID,
+      action.type === "connector" &&
+      normalizeString(action.connectorId) === CVE_FINDINGS_CONNECTOR_ID &&
+      normalizeString(action.connectorActionId) === CVE_FINDINGS_CONNECTOR_ACTION_ID,
   );
 }
 
-function assertCveFindingsPluginRequirement(
+function assertCveFindingsConnectorRequirement(
   actions: RunbookActionRecord[],
   normalizedFindings: unknown[] | undefined,
 ): void {
@@ -391,13 +391,13 @@ function assertCveFindingsPluginRequirement(
     normalizedFindings === undefined ||
     normalizedFindings.length === 0 ||
     !consumesFindings(actions, normalizedFindings) ||
-    hasCveFindingsPlugin(actions)
+    hasCveFindingsConnector(actions)
   ) {
     return;
   }
 
   throw new RunbookProposalValidationError(
-    "CVE findings require the linux-cve-status/evaluate_remediation plugin before an LLM summary. Call list_plugins first, add that evaluator action, pass normalized findings through a declared findings parameter, and then summarize the evaluator output.",
+    "CVE findings require the linux-cve-status/evaluate_remediation connector before an LLM summary. Call list_connectors first, add that evaluator action, pass normalized findings through a declared findings parameter, and then summarize the evaluator output.",
   );
 }
 
@@ -419,7 +419,7 @@ export function getUnknownRunbookTemplatePlaceholders(
       const key = match[1]?.trim();
       if (key === undefined || parameterKeys.has(key)) continue;
       // Leading-dot fields and bare Go keywords are literal command templates, such as Docker's Go templates.
-      if ((field === "command" || field === "pluginInput") && (key.startsWith(".") || isGoTemplateKeyword(key))) continue;
+      if ((field === "command" || field === "connectorInput") && (key.startsWith(".") || isGoTemplateKeyword(key))) continue;
       const identity = `${field}:${key}`;
       if (seen.has(identity)) continue;
       seen.add(identity);
@@ -654,7 +654,7 @@ function actionTypeRiskLabels(
       return [];
     case "external_source":
     case "data_source_query":
-    case "plugin":
+    case "connector":
       return ["external_source"];
     case "llm":
       return ["local_ai"];
@@ -691,9 +691,9 @@ function getActionRiskLabels(
   }
 
   if (
-    action.type === "plugin" &&
-    typeof action.pluginAuth === "string" &&
-    action.pluginAuth.trim().length > 0
+    action.type === "connector" &&
+    typeof action.connectorAuth === "string" &&
+    action.connectorAuth.trim().length > 0
   ) {
     labels.add("secret_consuming");
   }
@@ -853,8 +853,8 @@ function validateRunbookActionFields(action: RunbookActionRecord, errors: string
     case "data_source_query":
       validateDataSourceActionFields(action, errors);
       break;
-    case "plugin":
-      validatePluginActionFields(action, errors);
+    case "connector":
+      validateConnectorActionFields(action, errors);
       break;
     default:
       break;
@@ -894,9 +894,9 @@ function validateDataSourceActionFields(action: RunbookActionRecord, errors: str
   validateRequiredActionField(action.query, `Data-source action "${action.title}" is missing a query.`, errors);
 }
 
-function validatePluginActionFields(action: RunbookActionRecord, errors: string[]): void {
-  validateRequiredActionField(action.pluginId, `Plugin action "${action.title}" is missing a selected plugin.`, errors);
-  validateRequiredActionField(action.pluginActionId, `Plugin action "${action.title}" is missing a selected plugin action.`, errors);
+function validateConnectorActionFields(action: RunbookActionRecord, errors: string[]): void {
+  validateRequiredActionField(action.connectorId, `Connector action "${action.title}" is missing a selected connector.`, errors);
+  validateRequiredActionField(action.connectorActionId, `Connector action "${action.title}" is missing a selected connector action.`, errors);
 }
 
 function validateRunbookActionSecurity(action: RunbookActionRecord, errors: string[]): void {
@@ -908,60 +908,60 @@ function validateRunbookActionSecurity(action: RunbookActionRecord, errors: stri
   }
 }
 
-function validatePluginActionAuth(
+function validateConnectorActionAuth(
   action: RunbookActionRecord,
-  pluginsById: Map<string, DesktopPluginDescriptor>,
+  connectorsById: Map<string, DesktopConnectorDescriptor>,
 ): string[] {
   const errors: string[] = [];
-  if (action.type !== "plugin") return errors;
+  if (action.type !== "connector") return errors;
 
-  const pluginId = normalizeString(action.pluginId);
-  if (pluginId.length === 0) return errors;
+  const connectorId = normalizeString(action.connectorId);
+  if (connectorId.length === 0) return errors;
 
-  const plugin = pluginsById.get(pluginId);
-  if (plugin === undefined) {
-    errors.push(`Plugin action "${action.title}" references unknown plugin "${pluginId}".`);
+  const connector = connectorsById.get(connectorId);
+  if (connector === undefined) {
+    errors.push(`Connector action "${action.title}" references unknown connector "${connectorId}".`);
     return errors;
   }
 
-  const pluginAuth = normalizeString(action.pluginAuth);
-  if (pluginAuth.length === 0) return errors;
+  const connectorAuth = normalizeString(action.connectorAuth);
+  if (connectorAuth.length === 0) return errors;
 
   let parsedAuth: unknown;
   try {
-    parsedAuth = JSON.parse(pluginAuth);
+    parsedAuth = JSON.parse(connectorAuth);
   } catch {
-    errors.push(`Plugin action "${action.title}" has invalid pluginAuth JSON.`);
+    errors.push(`Connector action "${action.title}" has invalid connectorAuth JSON.`);
     return errors;
   }
 
   if (parsedAuth === null || typeof parsedAuth !== "object" || Array.isArray(parsedAuth)) {
-    errors.push(`Plugin action "${action.title}" pluginAuth must be a JSON object.`);
+    errors.push(`Connector action "${action.title}" connectorAuth must be a JSON object.`);
     return errors;
   }
 
-  const expectedKeys = plugin.auth.fields.map((field) => field.key);
+  const expectedKeys = connector.auth.fields.map((field) => field.key);
   const expectedKeySet = new Set(expectedKeys);
   for (const key of Object.keys(parsedAuth)) {
     if (expectedKeySet.has(key)) continue;
     const expected = expectedKeys.length > 0 ? expectedKeys.join(", ") : "none";
     errors.push(
-      `Plugin action "${action.title}" uses unknown auth field "${key}" for plugin "${pluginId}". Expected auth fields: ${expected}.`,
+      `Connector action "${action.title}" uses unknown auth field "${key}" for connector "${connectorId}". Expected auth fields: ${expected}.`,
     );
   }
 
   return errors;
 }
 
-export function validatePluginAuthContracts(
+export function validateConnectorAuthContracts(
   runbook: RunbookRecord,
-  plugins: DesktopPluginDescriptor[],
+  connectors: DesktopConnectorDescriptor[],
 ): string[] {
-  const pluginsById = new Map(plugins.map((plugin) => [plugin.id, plugin]));
+  const connectorsById = new Map(connectors.map((connector) => [connector.id, connector]));
   const errors: string[] = [];
 
   for (const action of runbook.actions) {
-    errors.push(...validatePluginActionAuth(action, pluginsById));
+    errors.push(...validateConnectorActionAuth(action, connectorsById));
   }
 
   return errors;
@@ -1195,7 +1195,7 @@ export function createRunbookEditProposal(
   }
   proposedRunbook.revisionNumber = input.targetRunbook.revisionNumber + 1;
   proposedRunbook.updatedAt = createdAt;
-  assertCveFindingsPluginRequirement(
+  assertCveFindingsConnectorRequirement(
     proposedRunbook.actions,
     input.normalizedFindings,
   );
@@ -1284,7 +1284,7 @@ export function createRunbookCreationProposal(
     createdAt: input.draftRunbook.createdAt ?? createdAt,
     updatedAt: input.draftRunbook.updatedAt ?? createdAt,
   };
-  assertCveFindingsPluginRequirement(
+  assertCveFindingsConnectorRequirement(
     proposedRunbook.actions,
     input.normalizedFindings,
   );

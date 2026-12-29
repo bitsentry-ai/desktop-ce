@@ -6,8 +6,8 @@ export default createPackageConfig({
     ".worktrees/**",
     "**/.worktrees/**",
     "packages/electron-trpc/**",
-    "packages/plugin-sdk/**",
-    "packages/plugins/**",
+    "packages/connector-sdk/**",
+    "packages/connectors/**",
   ],
   tsconfigRootDir: import.meta.dirname,
 });

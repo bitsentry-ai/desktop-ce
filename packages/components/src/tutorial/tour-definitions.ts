@@ -95,7 +95,7 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
             document.querySelector('[data-tour="nav-profile"]') ??
             document.body,
           "common.tours.main.title.settings",
-          "common.tours.main.description.connectLLMProvidersAttachCodePluginSources",
+          "common.tours.main.description.connectLLMProvidersAttachCodeConnectorSources",
           "right",
           "start",
         ),
@@ -430,7 +430,7 @@ export function getTours(t: Translate): Record<TourId, TourDefinition> {
           t,
           tourEl("data-sources-provider-picker"),
           "common.tours.dataSources.title.chooseProvider",
-          "common.tours.dataSources.description.pickCodePluginSource.",
+          "common.tours.dataSources.description.pickCodeConnectorSource.",
           "bottom",
           "center",
         ),

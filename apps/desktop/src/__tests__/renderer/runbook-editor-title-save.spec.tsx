@@ -126,7 +126,7 @@ function createMainProcess(initial: RunbookRecord, others: RunbookRecord[]) {
       case "settings:getGeneral":
         return {} as T;
       default:
-        // Plugins, error sources and the rest: nothing installed.
+        // Connectors, error sources and the rest: nothing installed.
         return { data: [] } as T;
     }
   };

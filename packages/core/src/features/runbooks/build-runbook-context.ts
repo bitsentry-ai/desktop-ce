@@ -24,8 +24,8 @@ function actionPayload<T>(action: RunbookActionRecord<T>): RunbookContextV1<T>["
         headers: action.headers?.length === 0 ? undefined : action.headers,
         body: action.body,
       };
-    case "plugin":
-      return { ...shared, pluginId: filled(action.pluginId), pluginActionId: filled(action.pluginActionId), pluginInput: action.pluginInput };
+    case "connector":
+      return { ...shared, connectorId: filled(action.connectorId), connectorActionId: filled(action.connectorActionId), connectorInput: action.connectorInput };
     case "external_source":
       return { ...shared, query: filled(action.query), sourceId: filled(action.sourceId) };
     default:
@@ -42,7 +42,7 @@ export function buildRunbookContext<T>(
     shell: 0,
     llm: 0,
     http: 0,
-    plugin: 0,
+    connector: 0,
     external_source: 0,
     telemetry_existing_entry: 0,
     data_source_query: 0,

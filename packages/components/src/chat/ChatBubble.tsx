@@ -32,7 +32,7 @@ import {
   type CustomerReportAnswerHeader,
   type CustomerReportMessageHeader,
   type EditableIntakeField,
-} from "@bitsentry-ce/core/features/plugins";
+} from "@bitsentry-ce/core/features/connectors";
 import { CustomerReportInternalBadge } from "./CustomerReportPanel";
 import { formatReceivedAt, intakeQuestionTitle } from "./customerReport";
 import { useCustomerReportIntakeChat } from "./useCustomerReportIntake";

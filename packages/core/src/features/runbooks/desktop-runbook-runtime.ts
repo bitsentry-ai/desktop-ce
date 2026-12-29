@@ -8,7 +8,7 @@ import type {
   RunbookImportOptions,
   RunbookImportSummary,
 } from "./export.schemas";
-import type { DesktopPluginRuntimeService } from "../plugins/desktop-plugin-registry";
+import type { DesktopConnectorRuntimeService } from "../connectors/desktop-connector-registry";
 
 export interface ExecuteRunbookInput {
   runbookId: string;
@@ -158,7 +158,7 @@ export interface DesktopEditionRunbookRuntimeBindings<
   ExternalSourceRunbookQueryService: new (
     sourcesRepository: TErrorSourcesRepositoryAdapter,
     options?: { defaultLimit?: number },
-    pluginRuntime?: DesktopPluginRuntimeService,
+    connectorRuntime?: DesktopConnectorRuntimeService,
   ) => TExternalSourceRunbookQueryService;
   RunbookResultStore: new (db: TDb) => TRunbookResultStore;
   LocalAiProvider: new (db: TDb) => TLocalAiProvider;
@@ -171,9 +171,9 @@ export interface DesktopEditionRunbookRuntimeBindings<
     windowGetter: () => null,
     options: undefined,
     localAiProvider: TLocalAiProvider,
-    pluginRuntime?: DesktopPluginRuntimeService,
+    connectorRuntime?: DesktopConnectorRuntimeService,
   ) => TExecutionService;
-  createPluginRuntime?: () => DesktopPluginRuntimeService;
+  createConnectorRuntime?: () => DesktopConnectorRuntimeService;
   createRunbookHandlers(
     db: TDb,
     args: {
@@ -229,15 +229,15 @@ export function createDesktopEditionRunbookRuntimeBindings<
   TExecutionService,
   TRunbookHandlers
 > {
-  let pluginRuntime: DesktopPluginRuntimeService | undefined
+  let connectorRuntime: DesktopConnectorRuntimeService | undefined
 
-  function getPluginRuntime(): DesktopPluginRuntimeService | undefined {
-    if (bindings.createPluginRuntime === undefined) {
+  function getConnectorRuntime(): DesktopConnectorRuntimeService | undefined {
+    if (bindings.createConnectorRuntime === undefined) {
       return undefined
     }
 
-    pluginRuntime ??= bindings.createPluginRuntime()
-    return pluginRuntime
+    connectorRuntime ??= bindings.createConnectorRuntime()
+    return connectorRuntime
   }
 
   return {
@@ -261,7 +261,7 @@ export function createDesktopEditionRunbookRuntimeBindings<
       return new bindings.RunbookStore(db, globalVariablesService);
     },
     createExternalSourceRunbookQueryService(db) {
-      const runtime = getPluginRuntime();
+      const runtime = getConnectorRuntime();
       return new bindings.ExternalSourceRunbookQueryService(
         new bindings.ErrorSourcesRepositoryAdapter(db),
         undefined,
@@ -291,7 +291,7 @@ export function createDesktopEditionRunbookRuntimeBindings<
         () => null,
         undefined,
         localAiProvider,
-        getPluginRuntime(),
+        getConnectorRuntime(),
       );
     },
     createRunbookHandlers(db, args) {

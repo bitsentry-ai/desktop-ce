@@ -8,7 +8,7 @@ export const runbookActionTypeSchema = z.enum([
   "shell",
   "llm",
   "http",
-  "plugin",
+  "connector",
   "external_source",
   "telemetry_existing_entry",
   "data_source_query",
@@ -88,7 +88,7 @@ export const runbookActionParameterSchema = z
 
 /** Whether a step puts a parameter value in as typed, so that the value can run in its command or change the JSON it sends. */
 export function takesRawValue(action: { type: string; parameters?: ReadonlyArray<{ raw?: boolean }> }): boolean {
-  return ["shell", "http", "plugin"].includes(action.type) && action.parameters?.some((parameter) => parameter.raw === true) === true;
+  return ["shell", "http", "connector"].includes(action.type) && action.parameters?.some((parameter) => parameter.raw === true) === true;
 }
 
 const logFilterNamedGroupPattern = /\(\?<[$A-Z_a-z][$\w]*>/;
@@ -237,10 +237,10 @@ export const runbookActionRecordSchema = z.object({
   method: runbookHttpMethodSchema.optional(),
   headers: z.array(runbookHttpHeaderSchema).optional(),
   body: z.string().optional(),
-  pluginId: z.string().optional(),
-  pluginActionId: z.string().optional(),
-  pluginInput: z.string().optional(),
-  pluginAuth: z.string().optional(),
+  connectorId: z.string().optional(),
+  connectorActionId: z.string().optional(),
+  connectorInput: z.string().optional(),
+  connectorAuth: z.string().optional(),
   query: z.string().optional(),
   sourceId: z.string().optional(),
   parameters: z.array(runbookActionParameterSchema).optional(),
@@ -261,10 +261,10 @@ export const runbookActionInputSchema = z.object({
   method: runbookHttpMethodSchema.optional(),
   headers: z.array(runbookHttpHeaderSchema).optional(),
   body: z.string().optional(),
-  pluginId: z.string().optional(),
-  pluginActionId: z.string().optional(),
-  pluginInput: z.string().optional(),
-  pluginAuth: z.string().optional(),
+  connectorId: z.string().optional(),
+  connectorActionId: z.string().optional(),
+  connectorInput: z.string().optional(),
+  connectorAuth: z.string().optional(),
   query: z.string().optional(),
   sourceId: z.string().optional(),
   parameters: z.array(runbookActionParameterSchema).optional(),
@@ -305,9 +305,9 @@ const runbookContextActionPayloadSchema = z.object({
   method: runbookHttpMethodSchema.optional(),
   headers: z.array(runbookHttpHeaderSchema).optional(),
   body: z.string().optional(),
-  pluginId: z.string().optional(),
-  pluginActionId: z.string().optional(),
-  pluginInput: z.string().optional(),
+  connectorId: z.string().optional(),
+  connectorActionId: z.string().optional(),
+  connectorInput: z.string().optional(),
   query: z.string().optional(),
   sourceId: z.string().optional(),
   parameters: z.array(runbookActionParameterSchema).optional(),
@@ -347,7 +347,7 @@ export const runbookContextSchema = z.object({
 
 const runbookWorkerContextActionSchema = runbookContextActionSchema.extend({
   payload: runbookContextActionPayloadSchema.extend({
-    pluginAuth: z.string().optional(),
+    connectorAuth: z.string().optional(),
   }),
 });
 

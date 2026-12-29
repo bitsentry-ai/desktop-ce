@@ -7,27 +7,27 @@ import type {
   ErrorSourceConfiguration,
 } from "./desktop-error-sources.types";
 import {
-  createDesktopNodePluginRuntimeService,
-} from "../plugins/desktop-plugin-runtime.node";
+  createDesktopNodeConnectorRuntimeService,
+} from "../connectors/desktop-connector-runtime.node";
 import type {
-  DesktopPluginRuntimeService,
-} from "../plugins/desktop-plugin-registry";
+  DesktopConnectorRuntimeService,
+} from "../connectors/desktop-connector-registry";
 import {
   errorSourceProviderActionKeySchema,
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
-} from "./desktop-plugin-error-source-actions";
+} from "./desktop-connector-error-source-actions";
 import { refreshSourceAccessToken } from "./refresh-source-access-token";
 import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
 } from "./resolve-error-source-credentials";
 import {
-  buildGenericPluginQueryInput,
-  buildPluginAuthFromSource,
-  readPluginIssueBatch,
-  readSourcePluginId,
-} from "./desktop-error-source-plugin-helpers";
+  buildGenericConnectorQueryInput,
+  buildConnectorAuthFromSource,
+  readConnectorIssueBatch,
+  readSourceConnectorId,
+} from "./desktop-error-source-connector-helpers";
 
 export interface ExternalSourceRunbookQueryInput {
   sourceId: string;
@@ -65,7 +65,7 @@ function readQueryInput(input: ExternalSourceRunbookQueryInput) {
   return { sourceId, query };
 }
 
-function readPluginOutput(data: unknown): string {
+function readConnectorOutput(data: unknown): string {
   if (
     data !== null &&
     typeof data === "object" &&
@@ -75,7 +75,7 @@ function readPluginOutput(data: unknown): string {
     return ((data as { output: string }).output).trim();
   }
 
-  throw new Error("External Source code plugin returned no output");
+  throw new Error("External Source connector returned no output");
 }
 
 function readTrimmedRecordString(
@@ -109,7 +109,7 @@ function readFirstTrimmedRecordString(
   return null;
 }
 
-function readGenericPluginIssueTitle(
+function readGenericConnectorIssueTitle(
   record: JsonObject,
   index: number,
 ): string {
@@ -125,13 +125,13 @@ function readGenericPluginIssueTitle(
   return `Item ${String(index + 1)}`;
 }
 
-function formatGenericPluginIssueLine(issue: unknown, index: number): string {
+function formatGenericConnectorIssueLine(issue: unknown, index: number): string {
   if (issue === null || typeof issue !== "object" || Array.isArray(issue)) {
     return `${String(index + 1)}. ${JSON.stringify(issue)}`;
   }
 
   const record = issue as JsonObject;
-  const fragments = [readGenericPluginIssueTitle(record, index)];
+  const fragments = [readGenericConnectorIssueTitle(record, index)];
   const identifier = readFirstTrimmedRecordString(record, ["id", "issueId"]);
   if (identifier !== null) {
     fragments.push(`#${identifier}`);
@@ -148,7 +148,7 @@ function formatGenericPluginIssueLine(issue: unknown, index: number): string {
   return `${String(index + 1)}. ${fragments.join(" - ")}`;
 }
 
-function readOptionalPluginOutput(data: unknown): string | undefined {
+function readOptionalConnectorOutput(data: unknown): string | undefined {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return undefined;
   }
@@ -166,7 +166,7 @@ function readOptionalPluginOutput(data: unknown): string | undefined {
   return normalized;
 }
 
-function formatGenericPluginQueryResults(input: {
+function formatGenericConnectorQueryResults(input: {
   source: ErrorSource;
   query: string;
   issues: unknown[];
@@ -185,18 +185,18 @@ function formatGenericPluginQueryResults(input: {
   ];
 
   for (const [index, issue] of input.issues.slice(0, input.limit).entries()) {
-    lines.push(formatGenericPluginIssueLine(issue, index));
+    lines.push(formatGenericConnectorIssueLine(issue, index));
   }
 
   return lines.join("\n");
 }
 
-async function executeCustomPluginQuery(args: {
+async function executeCustomConnectorQuery(args: {
   source: ErrorSource;
   query: string;
   limit: number;
   sourcesRepository: DesktopExternalSourceSourcesRepository;
-  pluginRuntime: DesktopPluginRuntimeService;
+  connectorRuntime: DesktopConnectorRuntimeService;
   credentialsStore?: ErrorSourceCredentialsStore;
   signal?: AbortSignal;
 }): Promise<{
@@ -204,27 +204,27 @@ async function executeCustomPluginQuery(args: {
       issues?: unknown[];
       hasMore?: boolean;
     }> {
-  const { source, query, limit, sourcesRepository, pluginRuntime, credentialsStore, signal } =
+  const { source, query, limit, sourcesRepository, connectorRuntime, credentialsStore, signal } =
     args;
-  const pluginId = readSourcePluginId(source);
-  const plugin = pluginRuntime.getPlugin(pluginId);
-  const metadata = plugin?.metadata?.dataSource;
-  if (plugin === null || metadata?.sourceType !== source.sourceType) {
+  const connectorId = readSourceConnectorId(source);
+  const connector = connectorRuntime.getConnector(connectorId);
+  const metadata = connector?.metadata?.dataSource;
+  if (connector === null || metadata?.sourceType !== source.sourceType) {
     throw new Error(
-      `External Source plugin "${pluginId}" does not match source type ${source.sourceType}`,
+      `External Source connector "${connectorId}" does not match source type ${source.sourceType}`,
     );
   }
 
   const accessTokenRef = await refreshSourceAccessToken({
     source,
     sourcesRepository,
-    pluginRuntime,
+    connectorRuntime,
     credentialsStore,
     signal,
   });
   const refreshedSource = { ...source, accessTokenRef };
-  const auth = await buildPluginAuthFromSource(refreshedSource, pluginRuntime);
-  const input = buildGenericPluginQueryInput({
+  const auth = await buildConnectorAuthFromSource(refreshedSource, connectorRuntime);
+  const input = buildGenericConnectorQueryInput({
     source: refreshedSource,
     query,
     limit,
@@ -234,12 +234,12 @@ async function executeCustomPluginQuery(args: {
     action: "queryIssues" | "searchAlerts",
     label: string,
   ) => {
-    const result = await pluginRuntime.executeAction(
+    const result = await connectorRuntime.executeAction(
       {
-        pluginId,
+        connectorId,
         actionId: resolveErrorSourceProviderActionId({
-          runtime: pluginRuntime,
-          pluginId,
+          runtime: connectorRuntime,
+          connectorId,
           sourceType: source.sourceType,
           action,
         }),
@@ -250,24 +250,24 @@ async function executeCustomPluginQuery(args: {
     );
     if (!result.ok) {
       throw new Error(
-        `Plugin "${pluginId}" failed to ${label} for external source "${source.name}": ${result.summary}`,
+        `Connector "${connectorId}" failed to ${label} for external source "${source.name}": ${result.summary}`,
       );
     }
     return result.data;
   };
 
-  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.queryIssues)) {
+  if (hasErrorSourceProviderAction(connector, errorSourceProviderActionKeySchema.enum.queryIssues)) {
     const data = await runAction("queryIssues", "query issues");
-    const page = readPluginIssueBatch(data);
+    const page = readConnectorIssueBatch(data);
     return {
-      output: readOptionalPluginOutput(data),
+      output: readOptionalConnectorOutput(data),
       issues: page?.issues,
       hasMore: page?.hasMore,
     };
   }
 
-  if (hasErrorSourceProviderAction(plugin, errorSourceProviderActionKeySchema.enum.searchAlerts)) {
-    return { output: readPluginOutput(await runAction("searchAlerts", "search alerts")) };
+  if (hasErrorSourceProviderAction(connector, errorSourceProviderActionKeySchema.enum.searchAlerts)) {
+    return { output: readConnectorOutput(await runAction("searchAlerts", "search alerts")) };
   }
 
   throw new Error(
@@ -281,7 +281,7 @@ export class ExternalSourceRunbookQueryService
   constructor(
     private readonly sourcesRepository: DesktopExternalSourceSourcesRepository,
     private readonly options?: { defaultLimit?: number },
-    private readonly pluginRuntime: DesktopPluginRuntimeService = createDesktopNodePluginRuntimeService(),
+    private readonly connectorRuntime: DesktopConnectorRuntimeService = createDesktopNodeConnectorRuntimeService(),
     private readonly credentialsStore?: ErrorSourceCredentialsStore,
   ) {}
 
@@ -299,12 +299,12 @@ export class ExternalSourceRunbookQueryService
 
     const limit =
       this.options?.defaultLimit ?? DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT;
-    const customQuery = await executeCustomPluginQuery({
+    const customQuery = await executeCustomConnectorQuery({
       source,
       query,
       limit,
       sourcesRepository: this.sourcesRepository,
-      pluginRuntime: this.pluginRuntime,
+      connectorRuntime: this.connectorRuntime,
       credentialsStore: this.credentialsStore,
       signal: input.signal,
     });
@@ -312,7 +312,7 @@ export class ExternalSourceRunbookQueryService
       return customQuery.output;
     }
 
-    return formatGenericPluginQueryResults({
+    return formatGenericConnectorQueryResults({
       source,
       query,
       issues: customQuery.issues ?? [],

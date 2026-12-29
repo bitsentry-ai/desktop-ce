@@ -2,7 +2,7 @@ import { Fragment, useRef, useState, type ReactNode } from "react";
 
 import { Plus } from "../../icons";
 import { cn } from "../../lib/utils";
-import type { PluginDescriptor, RunbookActionRecord, RunbookActionType } from "../../services";
+import type { ConnectorDescriptor, RunbookActionRecord, RunbookActionType } from "../../services";
 import { useRunbookPermissions } from "../../services/context";
 import { RUNBOOK_ADD_ACTION_BUTTON_CLASS } from "./runbookButtonStyles";
 import { NewStepCard, type StepTypeOption } from "./RunbookStepTypePicker";
@@ -55,7 +55,7 @@ type RunbookActionListProps = {
   /** What an empty runbook shows, with the function that starts its first step. */
   renderEmpty: (onAdd: () => void) => ReactNode;
   typeOptions: readonly StepTypeOption[];
-  plugins: readonly PluginDescriptor[];
+  connectors: readonly ConnectorDescriptor[];
   /** Closes the open step so that a new one can start; false when it has unsaved changes and stays open. */
   onRequestAdd: () => boolean;
   onAddActionAt: (index: number, type: RunbookActionType) => void;
@@ -71,7 +71,7 @@ export function RunbookActionList({
   renderCollapsedCard,
   renderEmpty,
   typeOptions,
-  plugins,
+  connectors,
   onRequestAdd,
   onAddActionAt,
   className,
@@ -99,7 +99,7 @@ export function RunbookActionList({
     <NewStepCard
       index={newStepAt}
       options={typeOptions}
-      plugins={plugins}
+      connectors={connectors}
       onChoose={(type) => {
         setNewStepBefore(undefined);
         onAddActionAt(newStepAt, type);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, open, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
+import { LocalConnectorCredentialsStore } from './connector-credentials-store.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
 
 export async function archiveRetiredDesktopData(payload: string): Promise<void> {
@@ -9,7 +9,7 @@ export async function archiveRetiredDesktopData(payload: string): Promise<void> 
   const directory = path.join(profile, 'retirement-archives')
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const id = `retirement-v1-${randomUUID()}`
-  const store = new LocalPluginCredentialsStore(profile)
+  const store = new LocalConnectorCredentialsStore(profile)
   const encrypted = await store.sealPayload(id, payload)
   const archivePath = path.join(directory, `${id}.json`)
   const file = await open(archivePath, 'wx', 0o600)

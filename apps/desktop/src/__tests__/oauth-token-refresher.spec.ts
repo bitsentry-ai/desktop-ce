@@ -7,14 +7,14 @@ import {
 } from '@bitsentry-ce/core/features/error-sources/refresh-source-access-token'
 import type { ErrorSourceCredentials, ErrorSourceCredentialsStore } from '@bitsentry-ce/core/features/error-sources/resolve-error-source-credentials'
 import {
-  DesktopPluginRuntimeService,
-  type DesktopPluginDescriptor,
-  type DesktopPluginExecutionRequest,
-  type DesktopPluginExecutionResult,
-} from '@bitsentry-ce/core/features/plugins'
+  DesktopConnectorRuntimeService,
+  type DesktopConnectorDescriptor,
+  type DesktopConnectorExecutionRequest,
+  type DesktopConnectorExecutionResult,
+} from '@bitsentry-ce/core/features/connectors'
 
-function createOAuthPluginRuntime(input: {
-  pluginId: string
+function createOAuthConnectorRuntime(input: {
+  connectorId: string
   sourceType: 'github' | 'posthog'
   oauth?: {
     envClientIdName: string
@@ -23,11 +23,11 @@ function createOAuthPluginRuntime(input: {
   }
   refreshResult?: JsonObject
 }) {
-  const descriptor: DesktopPluginDescriptor = {
-    id: input.pluginId,
-    name: input.pluginId,
+  const descriptor: DesktopConnectorDescriptor = {
+    id: input.connectorId,
+    name: input.connectorId,
     version: 'test',
-    description: `${input.pluginId} OAuth test plugin`,
+    description: `${input.connectorId} OAuth test connector`,
     type: "data_source",
     metadata: {
       dataSource: {
@@ -49,24 +49,24 @@ function createOAuthPluginRuntime(input: {
       },
     ],
   }
-  const received: DesktopPluginExecutionRequest[] = []
-  const runtime = new (class TestPluginRuntimeService extends DesktopPluginRuntimeService {
-    listPlugins() {
+  const received: DesktopConnectorExecutionRequest[] = []
+  const runtime = new (class TestConnectorRuntimeService extends DesktopConnectorRuntimeService {
+    listConnectors() {
       return [descriptor]
     }
 
-    getPlugin(pluginId: string) {
-      if (pluginId === input.pluginId) {
+    getConnector(connectorId: string) {
+      if (connectorId === input.connectorId) {
         return descriptor
       }
 
       return null
     }
 
-    executeAction(request: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> {
+    executeAction(request: DesktopConnectorExecutionRequest): Promise<DesktopConnectorExecutionResult> {
       received.push(request)
       return Promise.resolve({
-        pluginId: input.pluginId,
+        connectorId: input.connectorId,
         actionId: 'refresh_token',
         ok: true,
         status: 200,
@@ -115,9 +115,9 @@ describe('refreshSourceAccessToken', () => {
     ).resolves.toBe('stored-access-token')
   })
 
-  it('refreshes index-installed plugin sources from plugin OAuth metadata', async () => {
-    const { runtime, received } = createOAuthPluginRuntime({
-      pluginId: 'github',
+  it('refreshes index-installed connector sources from connector OAuth metadata', async () => {
+    const { runtime, received } = createOAuthConnectorRuntime({
+      connectorId: 'github',
       sourceType: 'github',
       oauth: {
         envClientIdName: 'GITHUB_OAUTH_CLIENT_ID',
@@ -138,16 +138,16 @@ describe('refreshSourceAccessToken', () => {
         oauthClientId: 'client-id',
         oauthClientSecret: 'client-secret',
       },
-      additionalMetadata: { pluginId: 'github' },
+      additionalMetadata: { connectorId: 'github' },
     })
 
     await expect(
-      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), connectorRuntime: runtime }),
     ).resolves.toBe('refreshed-github-access-token')
 
     expect(received).toEqual([
       {
-        pluginId: 'github',
+        connectorId: 'github',
         actionId: 'refresh_token',
         auth: {},
         input: {
@@ -165,13 +165,13 @@ describe('refreshSourceAccessToken', () => {
   })
 
   it('refreshes with the client secret from the credentials store and keeps it there', async () => {
-    const { runtime, received } = createOAuthPluginRuntime({
-      pluginId: 'posthog',
+    const { runtime, received } = createOAuthConnectorRuntime({
+      connectorId: 'posthog',
       sourceType: 'posthog',
       oauth: { envClientIdName: 'POSTHOG_CLIENT_ID', envClientSecretName: 'POSTHOG_CLIENT_SECRET', publicClient: false },
       refreshResult: { accessToken: 'new-access', refreshToken: 'new-refresh' },
     })
-    const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { pluginId: 'posthog' } })
+    const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { connectorId: 'posthog' } })
     let stored: ErrorSourceCredentials = { accessToken: 'stale', refreshToken: 'stored-refresh-token', clientSecret: 'own-app-secret' }
     const credentialsStore: ErrorSourceCredentialsStore = {
       get: () => Promise.resolve(stored),
@@ -179,22 +179,22 @@ describe('refreshSourceAccessToken', () => {
       clear: () => Promise.resolve(),
     }
 
-    await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
+    await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), connectorRuntime: runtime, credentialsStore })
 
     expect(received[0]?.input).toMatchObject({ clientSecret: 'own-app-secret' })
     expect(stored).toEqual({ accessToken: 'new-access', refreshToken: 'new-refresh', clientSecret: 'own-app-secret' })
   })
 
   it('keeps what the user changed before or while the provider answers', async () => {
-    const { runtime, received } = createOAuthPluginRuntime({
-      pluginId: 'posthog',
+    const { runtime, received } = createOAuthConnectorRuntime({
+      connectorId: 'posthog',
       sourceType: 'posthog',
       oauth: { envClientIdName: 'POSTHOG_CLIENT_ID', envClientSecretName: 'POSTHOG_CLIENT_SECRET', publicClient: false },
       refreshResult: { accessToken: 'new-access', refreshToken: 'new-refresh' },
     })
     const login = { accessToken: 'stale', refreshToken: 'stored-refresh-token', clientSecret: 'old-secret' }
     const refreshWhileUserSaves = async (saved: ErrorSourceCredentials, when: 'before' | 'during' = 'during') => {
-      const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { pluginId: 'posthog' } })
+      const source = expiredSource({ configuration: { oauthClientId: 'client-id' }, additionalMetadata: { connectorId: 'posthog' } })
       let stored: ErrorSourceCredentials = when === 'before' ? saved : login
       const credentialsStore: ErrorSourceCredentialsStore = {
         get: () => Promise.resolve(stored),
@@ -203,7 +203,7 @@ describe('refreshSourceAccessToken', () => {
       }
       const execute = runtime.executeAction.bind(runtime)
       vi.spyOn(runtime, 'executeAction').mockImplementation((request) => { stored = saved; return execute(request) })
-      const token = await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime, credentialsStore })
+      const token = await refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), connectorRuntime: runtime, credentialsStore })
         .catch((error: unknown) => String(error))
       vi.restoreAllMocks()
       return { stored, token }
@@ -223,28 +223,28 @@ describe('refreshSourceAccessToken', () => {
   })
 
   it('does not fall back to host-owned OAuth refresh config', async () => {
-    const { runtime, received } = createOAuthPluginRuntime({
-      pluginId: 'posthog',
+    const { runtime, received } = createOAuthConnectorRuntime({
+      connectorId: 'posthog',
       sourceType: 'posthog',
     })
     const source = expiredSource({
       configuration: { oauthClientId: 'client-id' },
-      additionalMetadata: { pluginId: 'posthog' },
+      additionalMetadata: { connectorId: 'posthog' },
     })
 
     await expect(
-      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), connectorRuntime: runtime }),
     ).rejects.toThrow('OAuth refresh is not configured for source type: posthog')
 
     expect(received).toEqual([])
   })
 
-  it('uses plugin-specific OAuth refresh env names for vendor PostHog sources', async () => {
+  it('uses connector-specific OAuth refresh env names for vendor PostHog sources', async () => {
     vi.stubEnv('VENDOR_POSTHOG_OAUTH_CLIENT_ID', 'vendor-client-id')
     vi.stubEnv('VENDOR_POSTHOG_OAUTH_CLIENT_SECRET', 'vendor-client-secret')
 
-    const { runtime, received } = createOAuthPluginRuntime({
-      pluginId: 'vendor-posthog',
+    const { runtime, received } = createOAuthConnectorRuntime({
+      connectorId: 'vendor-posthog',
       sourceType: 'posthog',
       oauth: {
         envClientIdName: 'VENDOR_POSTHOG_OAUTH_CLIENT_ID',
@@ -262,11 +262,11 @@ describe('refreshSourceAccessToken', () => {
       accessTokenRef: '',
       refreshTokenRef: 'refresh-token-1',
       grantedScopes: ['projects:read'],
-      additionalMetadata: { pluginId: 'vendor-posthog' },
+      additionalMetadata: { connectorId: 'vendor-posthog' },
     })
 
     await expect(
-      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), pluginRuntime: runtime }),
+      refreshSourceAccessToken({ source, sourcesRepository: storeOf(source), connectorRuntime: runtime }),
     ).resolves.toBe('refreshed-access-token')
 
     expect(received).toMatchObject([

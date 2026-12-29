@@ -2,8 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreWorkspaces": [
     "packages/electron-trpc/**",
-    "packages/plugin-sdk",
-    "packages/plugins/**"
+    "packages/connector-sdk",
+    "packages/connectors/**"
   ],
   "workspaces": {
     ".": {
@@ -47,7 +47,7 @@
     "packages/core": {
       "entry": [
         "src/features/agent-runtime/shared/{effect-orchestration,local-process}.ts",
-        "src/features/agent-runtime/{customer-report-intake-tool,execution-consent,host-tools,integration-tools}.ts",
+        "src/features/agent-runtime/{customer-report-intake-tool,execution-consent,host-tools,connector-tools}.ts",
         "src/features/agent-usage/index.ts",
         "src/features/analytics/index.ts",
         "src/features/chat/citations.ts",
@@ -62,7 +62,7 @@
         "src/features/diagnosis/contracts/index.ts",
         "src/features/error-sources/{desktop-error-sources.handlers,desktop-error-sources.types,desktop-external-source-runbook-query-service,desktop-oauth-callback,desktop-oauth-manager,desktop-sqlite-error-sources.adapter,error-sources.schemas,external-source-query.schemas,index,posthog-base-url,posthog-hogql,posthog-query-format,sentry-query-format}.ts",
         "src/features/llm/modelCatalog.ts",
-        "src/features/plugins/{desktop-plugin-registry,desktop-plugin-runtime.node,index,node}.ts",
+        "src/features/connectors/{desktop-connector-registry,desktop-connector-runtime.node,index,node}.ts",
         "src/features/runbooks/shared/index.ts",
         "src/features/runbooks/{authoring,desktop-dialog.handlers,desktop-runbook-artifact-file-yaml,desktop-runbook-execution.service,desktop-runbook-handler-yaml-bindings,desktop-runbook-pro.types,desktop-runbook-result.store,desktop-runbook.store,desktop-runbook.types,desktop-trusted-runbook-paths,index}.ts",
         "src/features/settings/index.ts",
@@ -83,14 +83,14 @@
         "src/chat/{AccessSelector,ChatBubble,Composer,CustomerReportPanel,ModeToggle,ModelPicker,ProviderLogos,RemediationQuestionPanel,SendButton,ToolCallCard,TraitsDropdown}.tsx",
         "src/chat/{customerReport,runtimeProjection,types,useCustomerReportIntake}.ts",
         "src/desktop/runbook/editorStateHelpers.ts",
-        "src/desktop/runbook/{RunbookActionList,RunbookActionLogFilterSection,RunbookActionParametersSection,RunbookCollapsedActionCard,RunbookEditorHeader,RunbookExpandedActionCard,RunbookExternalSourceActionFields,RunbookHttpActionFields,RunbookLlmActionFields,RunbookPluginActionFields,RunbookShellActionFields,actionHelpers}.tsx",
+        "src/desktop/runbook/{RunbookActionList,RunbookActionLogFilterSection,RunbookActionParametersSection,RunbookCollapsedActionCard,RunbookEditorHeader,RunbookExpandedActionCard,RunbookExternalSourceActionFields,RunbookHttpActionFields,RunbookLlmActionFields,RunbookConnectorActionFields,RunbookShellActionFields,actionHelpers}.tsx",
         "src/desktop/{DesktopAppSettingsPage,DesktopRendererApp,DesktopRendererBrowserEntry}.tsx",
         "src/desktop/{DesktopPosthog,DesktopPosthogRenderer,useDesktopCodingAgentPrimary}.ts",
         "src/hooks/{use-toast,useDebouncedAutoSave}.ts",
         "src/icons/index.ts",
-        "src/integrations/DataSourcesManager.tsx",
+        "src/connectors/DataSourcesManager.tsx",
         "src/investigation/artifacts-panel-state.ts",
-        "src/investigation/{IncidentArtifactsPanel,Incidents,IntegrationActionsView,IntegrationDeliveriesView,IntegrationSourcesView,RunbookProposalArtifact}.tsx",
+        "src/investigation/{IncidentArtifactsPanel,Incidents,ConnectorActionsView,ConnectorDeliveriesView,ConnectorSourcesView,RunbookProposalArtifact}.tsx",
         "src/layout/runbook-nav.ts",
         "src/layout/{DashboardLayout,Navbar,TopBar}.tsx",
         "src/lib/utils.ts",
@@ -161,7 +161,7 @@
     "packages/desktop-cli": {
       "entry": [
         "src/index.ts",
-        "src/runtime/{database-index,desktop-agent-runtime,desktop-coding-agents,desktop-menu-builder,desktop-posthog,desktop-runbook-runtime,desktop-runtime-paths,desktop-sentry,desktop-settings-services,desktop-updater,keychain-plugin-cipher,plugin-credentials-store,sqlite-integration-storage}.ts",
+        "src/runtime/{database-index,desktop-agent-runtime,desktop-coding-agents,desktop-menu-builder,desktop-posthog,desktop-runbook-runtime,desktop-runtime-paths,desktop-sentry,desktop-settings-services,desktop-updater,keychain-connector-cipher,connector-credentials-store,sqlite-connector-storage}.ts",
         "src/testing/packaged-cli-smoke.ts",
         "src/types/desktop-runbook-runtime.ts"
       ],

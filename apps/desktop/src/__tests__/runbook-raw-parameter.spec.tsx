@@ -63,7 +63,7 @@ describe('raw runbook parameters', () => {
     expect(screen.getByRole('status').textContent).toContain('"raw":false')
   })
 
-  it.each(['http', 'plugin'] as const)('shows a raw %s parameter that came from an agent proposal, and lets the author turn it off', (type) => {
+  it.each(['http', 'connector'] as const)('shows a raw %s parameter that came from an agent proposal, and lets the author turn it off', (type) => {
     renderEditor(type, true)
     expect(rawToggle()?.checked).toBe(true)
     expect(warning()).not.toBeNull()
@@ -103,7 +103,7 @@ describe('raw runbook parameters', () => {
   })
 
   it('warns at the raw steps that a run approval lists', () => {
-    render(<StepList actions={[step('shell', true), step('http', true), step('plugin', true), step('http', false), step('llm', true)]} revision={1} />)
+    render(<StepList actions={[step('shell', true), step('http', true), step('connector', true), step('http', false), step('llm', true)]} revision={1} />)
 
     expect(stepWarnings()).toHaveLength(3)
   })

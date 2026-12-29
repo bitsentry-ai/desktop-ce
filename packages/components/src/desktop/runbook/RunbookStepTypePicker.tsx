@@ -1,6 +1,6 @@
 import { cn } from "../../lib/utils";
 import type { LucideIcon } from "../../icons";
-import type { PluginDescriptor, RunbookActionType } from "../../services";
+import type { ConnectorDescriptor, RunbookActionType } from "../../services";
 import { Button } from "../../ui/button";
 import { claimEscape, isUnhandledEscape } from "./actionDraftGuard";
 import { StepDisclosure } from "./StepDisclosure";
@@ -13,23 +13,23 @@ const MAIN_CHOICES = [
   { type: "shell", titleKey: "runbooks.runbook.stepChoiceShell", hintKey: "runbooks.runbook.stepChoiceShellHint" },
   { type: "http", titleKey: "runbooks.runbook.stepChoiceHttp", hintKey: "runbooks.runbook.stepChoiceHttpHint" },
   { type: "llm", titleKey: "runbooks.runbook.stepChoiceLlm", hintKey: "runbooks.runbook.stepChoiceLlmHint" },
-  { type: "plugin", titleKey: "runbooks.runbook.stepChoicePlugin", hintKey: undefined },
+  { type: "connector", titleKey: "runbooks.runbook.stepChoiceConnector", hintKey: undefined },
 ] as const;
 const MAIN_TYPES = new Set<RunbookActionType>(MAIN_CHOICES.map((choice) => choice.type));
-const EXAMPLE_PLUGIN_COUNT = 3;
+const EXAMPLE_CONNECTOR_COUNT = 3;
 
 type StepTypeChoicesProps = {
   options: readonly StepTypeOption[];
-  plugins: readonly PluginDescriptor[];
+  connectors: readonly ConnectorDescriptor[];
   selected?: RunbookActionType;
   onChoose: (type: RunbookActionType) => void;
   t: TranslationFn;
 };
 
-function pluginExamples(plugins: readonly PluginDescriptor[], t: TranslationFn): string | undefined {
-  if (plugins.length === 0) return undefined;
-  const names = plugins.slice(0, EXAMPLE_PLUGIN_COUNT).map((plugin) => plugin.name).join(", ");
-  return plugins.length > EXAMPLE_PLUGIN_COUNT ? t("runbooks.runbook.stepChoicePluginHint", { names }) : names;
+function connectorExamples(connectors: readonly ConnectorDescriptor[], t: TranslationFn): string | undefined {
+  if (connectors.length === 0) return undefined;
+  const names = connectors.slice(0, EXAMPLE_CONNECTOR_COUNT).map((connector) => connector.name).join(", ");
+  return connectors.length > EXAMPLE_CONNECTOR_COUNT ? t("runbooks.runbook.stepChoiceConnectorHint", { names }) : names;
 }
 
 function StepTypeButton({ icon: Icon, title, hint, selected, onClick }: {
@@ -59,7 +59,7 @@ function StepTypeButton({ icon: Icon, title, hint, selected, onClick }: {
 }
 
 /** The four plain choices for what a step does, with the host's other step types behind "More". */
-export function StepTypeChoices({ options, plugins, selected, onChoose, t }: StepTypeChoicesProps) {
+export function StepTypeChoices({ options, connectors, selected, onChoose, t }: StepTypeChoicesProps) {
   const others = options.filter((option) => !MAIN_TYPES.has(option.type));
   return (
     <div data-tour="runbooks-action-types" className="space-y-4">
@@ -72,7 +72,7 @@ export function StepTypeChoices({ options, plugins, selected, onChoose, t }: Ste
               key={type}
               icon={option.icon}
               title={t(titleKey)}
-              hint={hintKey === undefined ? pluginExamples(plugins, t) : t(hintKey)}
+              hint={hintKey === undefined ? connectorExamples(connectors, t) : t(hintKey)}
               selected={type === selected}
               onClick={() => { onChoose(type); }}
             />

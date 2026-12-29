@@ -4,14 +4,14 @@ import { webcrypto } from 'node:crypto'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { IntegrationResource } from '@bitsentry-ce/core/features/plugins'
+import type { ConnectorResource } from '@bitsentry-ce/core/features/connectors'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spyOnIncidentTranslation } from './helpers/spyOnIncidentTranslation'
 
 spyOnIncidentTranslation()
 
 import { KnowledgeExecutionPanel } from '@bitsentry-ce/components/investigation/KnowledgeExecutionPanel'
-import IncidentIntegrationsRail from '@bitsentry-ce/components/investigation/IncidentIntegrationsRail'
+import IncidentConnectorsRail from '@bitsentry-ce/components/investigation/IncidentConnectorsRail'
 import { BitsentryServicesProvider } from '@bitsentry-ce/components/services/context'
 import type { BitsentryServicePorts, RunbookRecord, RunbookExecutionRecord } from '@bitsentry-ce/components/services/contracts'
 import { createRunbookServices } from './helpers/createRunbookServices'
@@ -199,8 +199,8 @@ describe('KnowledgeExecutionPanel', () => {
   })
 })
 
-describe('the integrations rail sources view', () => {
-  const resource = (selected: boolean): IntegrationResource => ({
+describe('the connectors rail sources view', () => {
+  const resource = (selected: boolean): ConnectorResource => ({
     threadId: 'thread-1', connectionId: '11111111-1111-4111-8111-111111111111', connectionName: 'Wiki', resourceType: 'document',
     externalId: 'doc-1', url: 'https://outline.example/doc/1', title: 'Failover guide', state: {}, observedAt: '2026-09-30T00:00:00.000Z', selected,
   })
@@ -212,7 +212,7 @@ describe('the integrations rail sources view', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <BitsentryServicesProvider services={services}>
-          <IncidentIntegrationsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
+          <IncidentConnectorsRail isOpen view="sources" onViewChange={() => undefined} onClose={() => undefined} threadId="thread-1" disabled={false} resources={resources} />
         </BitsentryServicesProvider>
       </QueryClientProvider>,
     )

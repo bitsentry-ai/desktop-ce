@@ -2,13 +2,13 @@ import { isJsonObject, jsonObjectSchema, jsonValueSchema } from "../../shared/js
 import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
-import { runIntegrationTool } from "./integration-tools";
-import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../plugins/itop-ticket-mapping";
-import { readItopTicketState } from "../plugins/read-itop-ticket-state";
+import { runConnectorTool } from "./connector-tools";
+import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../connectors/itop-ticket-mapping";
+import { readItopTicketState } from "../connectors/read-itop-ticket-state";
 import { attributeName, oqlString, resolveTicketLookups } from "./resolve-ticket-lookups";
-import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../plugins/customer-reports";
+import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../connectors/customer-reports";
 import type { ToolResult } from "./types";
-import type { IntegrationResource } from "../plugins/integration-resources";
+import type { ConnectorResource } from "../connectors/connector-resources";
 
 export const ticketOperationToolSchema = z.object({
   connectionId: z.uuid(),
@@ -86,8 +86,8 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
 }
 
 /** Reads the mapped status field of one ticket through the selected connection's read path. */
-async function readTicketState(context: HostToolContext, connectionId: string, mapping: ItopTicketMapping, id: unknown, plugins: Parameters<typeof runIntegrationTool>[1]): Promise<{ state: string } | ToolResult> {
-  const read = await runIntegrationTool(context.integrationConnections, plugins, {
+async function readTicketState(context: HostToolContext, connectionId: string, mapping: ItopTicketMapping, id: unknown, connectors: Parameters<typeof runConnectorTool>[1]): Promise<{ state: string } | ToolResult> {
+  const read = await runConnectorTool(context.connectorConnections, connectors, {
     connectionId, actionId: "get_object", input: { class: mapping.className, id: jsonValueSchema.parse(id), outputFields: mapping.statusField },
   }, "read", { capture: false });
   if (read.output === undefined) {
@@ -105,12 +105,12 @@ async function readTicketState(context: HostToolContext, connectionId: string, m
 }
 
 function readOperation(
-  context: HostToolContext, input: TicketOperationInput, mapping: ItopTicketMapping, plugins: Parameters<typeof runIntegrationTool>[1],
+  context: HostToolContext, input: TicketOperationInput, mapping: ItopTicketMapping, connectors: Parameters<typeof runConnectorTool>[1],
 ): Promise<ToolResult> | ToolResult {
   if (input.operation === "read" && /^\d+$/.test(input.ticketId ?? "") && (!Number.isSafeInteger(Number(input.ticketId)) || Number(input.ticketId) < 1)) return clarification("Use a positive numeric ticket ID or a human reference.", ["ticketId"]);
   if (input.operation === "read" && !input.ticketId) return clarification("Which ticket should be read?", ["ticketId"]);
   if (input.operation === "search" && !input.query) return clarification("What ticket title or reference should be searched?", ["query"]);
-  return runIntegrationTool(context.integrationConnections, plugins, { connectionId: input.connectionId, ...readRequest(input, mapping) }, "read");
+  return runConnectorTool(context.connectorConnections, connectors, { connectionId: input.connectionId, ...readRequest(input, mapping) }, "read");
 }
 
 type ObservedTicketState = { field: string; value: string; allowedStates: string[] };
@@ -118,9 +118,9 @@ type ObservedTicketState = { field: string; value: string; allowedStates: string
 /** A lifecycle proposal is only allowed from a source state the connection's mapping permits. */
 async function checkTicketState(
   context: HostToolContext, input: TicketOperationInput, mapping: ItopTicketMapping, id: unknown, allowedStates: string[],
-  plugins: Parameters<typeof runIntegrationTool>[1],
+  connectors: Parameters<typeof runConnectorTool>[1],
 ): Promise<ObservedTicketState | ToolResult> {
-  const observed = await readTicketState(context, input.connectionId, mapping, id, plugins);
+  const observed = await readTicketState(context, input.connectionId, mapping, id, connectors);
   if (!("state" in observed)) return observed;
   if (!allowedStates.includes(observed.state)) {
     return { error: JSON.stringify({
@@ -144,12 +144,12 @@ async function resolveStoredReference(context: HostToolContext, input: TicketOpe
   const reference = input.ticketId?.trim();
   if (input.class !== undefined && isItopParentTicketClass(input.class)) return parentClassRefusal();
   if (input.operation === "create" || input.operation === "search" || input.operation === "read" || reference === undefined || reference === "" || /^\d+$/.test(reference)) return input;
-  const rows = (await context.integrationConnections?.listResources?.()) ?? [];
+  const rows = (await context.connectorConnections?.listResources?.()) ?? [];
   // A linked ticket keeps the class it was read with; a card saved without one was read as the mapped class. Without a
   // class in the request, the linked ticket's class is used.
-  const className = (row: IntegrationResource) => typeof row.state.className === "string" ? row.state.className : configured?.className;
-  const referenceOf = (row: IntegrationResource) => row.state[itopTicketMappingFor(configured, className(row)).referenceField];
-  const sameRequestedClass = (row: IntegrationResource) => {
+  const className = (row: ConnectorResource) => typeof row.state.className === "string" ? row.state.className : configured?.className;
+  const referenceOf = (row: ConnectorResource) => row.state[itopTicketMappingFor(configured, className(row)).referenceField];
+  const sameRequestedClass = (row: ConnectorResource) => {
     const rowClass = className(row);
     return input.class === undefined || (rowClass !== undefined && sameItopClass(rowClass, input.class));
   };
@@ -166,19 +166,19 @@ async function resolveStoredReference(context: HostToolContext, input: TicketOpe
 async function customerReportFor(context: HostToolContext, input: TicketOperationInput): Promise<CustomerReport | ToolResult | undefined> {
   if (input.customerReportId === undefined) return undefined;
   if (input.operation !== "create") return clarification("A customer report can only be attached when creating a ticket.", ["customerReportId"]);
-  const report = await context.integrationConnections?.getCustomerReport?.(input.customerReportId);
+  const report = await context.connectorConnections?.getCustomerReport?.(input.customerReportId);
   if (report === null || report === undefined) return { error: JSON.stringify({ code: "CUSTOMER_REPORT_NOT_FOUND", message: "This customer report was not found in this conversation. Ask the engineer to share it again in chat. No write was proposed." }) };
   const corrected = customerReportCorrected(report);
   return corrected === null ? report : { error: JSON.stringify({ code: corrected.code, message: corrected.message }) };
 }
 
 export async function ticketOperation(context: HostToolContext, input: TicketOperationInput): Promise<ToolResult> {
-  const connection = (await context.integrationConnections?.list())?.find((row) => row.id === input.connectionId);
-  if (connection?.pluginId !== "itop") return clarification("Choose an iTop connection.");
+  const connection = (await context.connectorConnections?.list())?.find((row) => row.id === input.connectionId);
+  if (connection?.connectorId !== "itop") return clarification("Choose an iTop connection.");
   const readMapping = itopTicketMappingFor(connection.ticketMapping, input.class);
-  const plugins = await context.pluginRuntime?.listPlugins() ?? [];
+  const connectors = await context.connectorRuntime?.listConnectors() ?? [];
   if (input.operation === "read" || input.operation === "search") {
-    return readOperation(context, input, readMapping, plugins);
+    return readOperation(context, input, readMapping, connectors);
   }
   const resolved = await resolveStoredReference(context, input, connection.ticketMapping);
   if (!("connectionId" in resolved)) return resolved;
@@ -191,17 +191,17 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
   const suppliedFields = unresolvedAction.input.fields;
   let action = unresolvedAction;
   if (isJsonObject(suppliedFields)) {
-    const lookups = await resolveTicketLookups(context, plugins, input.connectionId, suppliedFields);
+    const lookups = await resolveTicketLookups(context, connectors, input.connectionId, suppliedFields);
     if ("refusal" in lookups) return lookups.refusal;
     action = { ...unresolvedAction, input: { ...unresolvedAction.input, fields: lookups.fields } };
   }
   let observedTicketState: ObservedTicketState | undefined;
   if (allowedStates !== undefined) {
-    const observed = await checkTicketState(context, input, mapping, action.input.id, allowedStates, plugins);
+    const observed = await checkTicketState(context, input, mapping, action.input.id, allowedStates, connectors);
     if (!("value" in observed)) return observed;
     observedTicketState = observed;
   }
-  const result = await runIntegrationTool(context.integrationConnections, plugins, { connectionId: input.connectionId, ...action }, "preview", {
+  const result = await runConnectorTool(context.connectorConnections, connectors, { connectionId: input.connectionId, ...action }, "preview", {
     ticketOperation: ticketWriteOperationSchema.parse(input.operation), ...(report === undefined ? {} : { customerReportId: report.id }),
   });
   if (result.output !== undefined) result.output = previewWithFlags(result.output, input, mapping, action, observedTicketState);

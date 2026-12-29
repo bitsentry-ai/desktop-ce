@@ -14,14 +14,14 @@ export default function TourDataSourcesPreview() {
           <section className="border-b border-border px-6 py-6 lg:border-b-0 lg:border-r">
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
-                <h1 className="text-lg font-semibold text-foreground">Plugins</h1>
+                <h1 className="text-lg font-semibold text-foreground">Connectors</h1>
                 <p className="text-sm text-muted-foreground">Connect telemetry providers that Runbooks can query.</p>
               </div>
               <button
                 data-tour="data-sources-add-source"
                 className="rounded-md border border-border px-3 py-1.5 text-xs font-medium"
               >
-                Install Plugin
+                Install connector
               </button>
             </div>
 

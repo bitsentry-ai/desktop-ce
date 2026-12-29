@@ -66,7 +66,7 @@ function claim() {
           external_source: 0,
           http: 1,
           llm: 0,
-          plugin: 0,
+          connector: 0,
           shell: 0,
           telemetry_existing_entry: 0,
           telemetry_ingest: 0,
@@ -128,10 +128,10 @@ describe("Dashboard execution protocol v2", () => {
     },
   );
 
-  it("rejects legacy plugin auth without changing the v1 reader", () => {
+  it("rejects legacy connector auth without changing the v1 reader", () => {
     const input = claim();
     Object.assign(input.context.actions[0]!.payload, {
-      pluginAuth: "legacy-encrypted-auth",
+      connectorAuth: "legacy-encrypted-auth",
     });
     expect(
       runbookWorkerExecutionContextResponseSchema.safeParse(input).success,

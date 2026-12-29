@@ -13,7 +13,7 @@ import type {
   AgentSessionStatus,
   RunbookContext,
 } from '@bitsentry-ce/core/features/agent-runtime/types'
-import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
+import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
 import type { RunbookContextV1 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import type { AgentQueuePersistence } from '@bitsentry-ce/core/features/agent-runtime'
@@ -55,7 +55,7 @@ export interface AgentServiceDependencies {
   runbookGateway?: AgentRuntimeRunbookGateway
   runbookStore?: AgentRuntimeRunbookStore
   onRunbooksChanged?: () => void
-  pluginRuntime?: DesktopPluginRuntimeService
+  connectorRuntime?: DesktopConnectorRuntimeService
   authoringProposalStore?: RunbookAuthoringProposalPersistence
   loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader
   saveIncidentMessages?: AgentRuntimeIncidentHistorySaver
@@ -69,7 +69,7 @@ export type AgentRuntimeServiceClass = new (
   runbookGateway?: AgentRuntimeRunbookGateway,
   runbookStore?: AgentRuntimeRunbookStore,
   onRunbooksChanged?: () => void,
-  pluginRuntime?: DesktopPluginRuntimeService,
+  connectorRuntime?: DesktopConnectorRuntimeService,
   authoringProposalStore?: RunbookAuthoringProposalPersistence,
   loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader,
   saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
@@ -80,14 +80,14 @@ export function createDesktopAgentService(
   dependencies: AgentServiceDependencies,
   services: { AgentRuntimeService: AgentRuntimeServiceClass },
 ): AgentRuntimeSessionController {
-  const { llmAdapter, runbookGateway, runbookStore, onRunbooksChanged, pluginRuntime, authoringProposalStore, loadIncidentMessages, saveIncidentMessages, queueStore, windowGetter } = dependencies
+  const { llmAdapter, runbookGateway, runbookStore, onRunbooksChanged, connectorRuntime, authoringProposalStore, loadIncidentMessages, saveIncidentMessages, queueStore, windowGetter } = dependencies
   return new services.AgentRuntimeService(
     windowGetter,
     llmAdapter,
     runbookGateway,
     runbookStore,
     onRunbooksChanged,
-    pluginRuntime,
+    connectorRuntime,
     authoringProposalStore,
     loadIncidentMessages,
     saveIncidentMessages,

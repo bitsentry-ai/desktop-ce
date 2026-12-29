@@ -113,7 +113,7 @@ describe("runbook authoring", () => {
         actions: [findingsSummaryAction()],
       },
     })).toThrowError(new RunbookProposalValidationError(
-      "CVE findings require the linux-cve-status/evaluate_remediation plugin before an LLM summary. Call list_plugins first, add that evaluator action, pass normalized findings through a declared findings parameter, and then summarize the evaluator output.",
+      "CVE findings require the linux-cve-status/evaluate_remediation connector before an LLM summary. Call list_connectors first, add that evaluator action, pass normalized findings through a declared findings parameter, and then summarize the evaluator output.",
     ));
   });
 
@@ -167,7 +167,7 @@ describe("runbook authoring", () => {
 
   it.each(["search_alerts", "query_issues", "summarize_vulnerabilities", "list_vulnerabilities"])(
     "accepts a Wazuh %s lookup that names the finding without an evaluator",
-    (pluginActionId) => {
+    (connectorActionId) => {
       const proposal = createRunbookCreationProposal({
         prompt: "Look up the existing Wazuh record for this finding.",
         normalizedFindings: findings,
@@ -177,17 +177,17 @@ describe("runbook authoring", () => {
           actions: [
             {
               id: "action-lookup",
-              type: "plugin",
+              type: "connector",
               title: "Read the existing Wazuh record",
-              pluginId: "wazuh",
-              pluginActionId,
-              pluginInput: JSON.stringify({ query: "package.name:openssl AND vulnerability.id:CVE-2024-0727" }),
+              connectorId: "wazuh",
+              connectorActionId,
+              connectorInput: JSON.stringify({ query: "package.name:openssl AND vulnerability.id:CVE-2024-0727" }),
             },
           ],
         },
       });
 
-      expect(proposal.proposedRunbook.actions.map((action) => action.pluginActionId)).toEqual([pluginActionId]);
+      expect(proposal.proposedRunbook.actions.map((action) => action.connectorActionId)).toEqual([connectorActionId]);
     },
   );
 
@@ -201,11 +201,11 @@ describe("runbook authoring", () => {
         actions: [
           {
             id: "action-lookup",
-            type: "plugin",
+            type: "connector",
             title: "Read the existing Wazuh records",
-            pluginId: "wazuh",
-            pluginActionId: "search_alerts",
-            pluginInput: "{{findings}}",
+            connectorId: "wazuh",
+            connectorActionId: "search_alerts",
+            connectorInput: "{{findings}}",
             parameters: [{ id: "findings", key: "findings", required: true }],
           },
         ],
@@ -213,7 +213,7 @@ describe("runbook authoring", () => {
     })).toThrowError(RunbookProposalValidationError);
   });
 
-  it("accepts a plugin evaluation followed by an LLM summary", () => {
+  it("accepts a connector evaluation followed by an LLM summary", () => {
     const proposal = createRunbookCreationProposal({
       prompt: "Create a CVE analysis runbook.",
       normalizedFindings: findings,
@@ -222,12 +222,12 @@ describe("runbook authoring", () => {
         description: "Evaluate findings and summarize the result.",
         actions: [
           {
-            id: "action-plugin",
-            type: "plugin",
+            id: "action-connector",
+            type: "connector",
             title: "Evaluate CVE remediation",
-            pluginId: "linux-cve-status",
-            pluginActionId: "evaluate_remediation",
-            pluginInput: "{{findings}}",
+            connectorId: "linux-cve-status",
+            connectorActionId: "evaluate_remediation",
+            connectorInput: "{{findings}}",
             parameters: [{ id: "findings", key: "findings", required: true }],
           },
           findingsSummaryAction(),
@@ -247,11 +247,11 @@ describe("runbook authoring", () => {
         actions: [
           {
             id: "evaluate-cve-remediation",
-            type: "plugin",
+            type: "connector",
             title: "Evaluate CVE remediation",
-            pluginId: "linux-cve-status",
-            pluginActionId: "evaluate_remediation",
-            pluginInput: "{{findings}}",
+            connectorId: "linux-cve-status",
+            connectorActionId: "evaluate_remediation",
+            connectorInput: "{{findings}}",
             parameters: [{ id: "findings", key: "findings", required: true }],
           },
           {
@@ -302,29 +302,29 @@ describe("runbook authoring", () => {
     expect(proposal.validation.valid).toBe(true);
   });
 
-  it("accepts a plugin evaluation followed by an LLM summary on edit", () => {
+  it("accepts a connector evaluation followed by an LLM summary on edit", () => {
     const proposal = createRunbookEditProposal({
       prompt: "Add CVE evaluation and summary steps.",
       normalizedFindings: findings,
       targetRunbook: makeBaseRunbook(),
       operations: [
         {
-          id: "op-plugin",
+          id: "op-connector",
           type: "add_action",
           rationale: "Evaluate CVE remediation first.",
           action: {
-            id: "action-plugin",
-            type: "plugin",
+            id: "action-connector",
+            type: "connector",
             title: "Evaluate CVE remediation",
-            pluginId: "linux-cve-status",
-            pluginActionId: "evaluate_remediation",
-            pluginInput: "{{findings}}",
+            connectorId: "linux-cve-status",
+            connectorActionId: "evaluate_remediation",
+            connectorInput: "{{findings}}",
           },
         },
         {
           id: "op-summary",
           type: "add_action",
-          rationale: "Summarize the plugin output.",
+          rationale: "Summarize the connector output.",
           action: findingsSummaryAction(),
         },
       ],
@@ -340,28 +340,28 @@ describe("runbook authoring", () => {
       targetRunbook: makeBaseRunbook(),
       operations: [
         {
-          id: "op-plugin",
+          id: "op-connector",
           type: "add_action",
           rationale: "Evaluate CVE remediation first.",
           action: {
-            id: "action-plugin",
-            type: "plugin",
+            id: "action-connector",
+            type: "connector",
             title: "Evaluate CVE remediation",
-            pluginId: "linux-cve-status",
-            pluginActionId: "evaluate_remediation",
-            pluginInput: "{{findings}}",
+            connectorId: "linux-cve-status",
+            connectorActionId: "evaluate_remediation",
+            connectorInput: "{{findings}}",
             parameters: [{ id: "findings", key: "findings", required: true }],
           },
         },
         {
           id: "op-summary",
           type: "add_action",
-          rationale: "Summarize the plugin output.",
+          rationale: "Summarize the connector output.",
           action: {
             id: "action-summary",
             type: "llm",
             title: "Summarize CVE remediation",
-            prompt: "Summarize {{action-plugin.output}}.",
+            prompt: "Summarize {{action-connector.output}}.",
             llmModel: "gpt-5.6-terra",
           },
         },
@@ -1112,20 +1112,20 @@ describe("runbook authoring", () => {
     }
   });
 
-  it("labels a plugin proposal as an external source instead of unsupported", () => {
+  it("labels a connector proposal as an external source instead of unsupported", () => {
     const proposal = createRunbookCreationProposal({
-      id: "proposal-plugin",
-      prompt: "Create a runbook that lists open issues through the GitHub plugin.",
+      id: "proposal-connector",
+      prompt: "Create a runbook that lists open issues through the GitHub connector.",
       now: "2026-07-05T00:08:00.000Z",
       draftRunbook: {
         title: "List GitHub issues",
-        description: "Read issue data through the installed plugin.",
+        description: "Read issue data through the installed connector.",
         actions: [{
-          id: "action-plugin",
-          type: "plugin",
+          id: "action-connector",
+          type: "connector",
           title: "List issues",
-          pluginId: "github",
-          pluginActionId: "list_issues",
+          connectorId: "github",
+          connectorActionId: "list_issues",
         }],
       },
     });
@@ -1134,21 +1134,21 @@ describe("runbook authoring", () => {
     expect(proposal.operationDiffs[0]?.riskLabels).not.toContain("unsupported");
   });
 
-  it("adds secret-consuming risk to an authenticated plugin proposal", () => {
+  it("adds secret-consuming risk to an authenticated connector proposal", () => {
     const proposal = createRunbookCreationProposal({
-      id: "proposal-authenticated-plugin",
+      id: "proposal-authenticated-connector",
       prompt: "Create an authenticated GitHub issue lookup runbook.",
       now: "2026-07-05T00:09:00.000Z",
       draftRunbook: {
         title: "Authenticated GitHub issue lookup",
-        description: "Read issue data with plugin authentication.",
+        description: "Read issue data with connector authentication.",
         actions: [{
-          id: "action-authenticated-plugin",
-          type: "plugin",
+          id: "action-authenticated-connector",
+          type: "connector",
           title: "List private issues",
-          pluginId: "github",
-          pluginActionId: "list_issues",
-          pluginAuth: '{"token":"${globals.github_token}"}',
+          connectorId: "github",
+          connectorActionId: "list_issues",
+          connectorAuth: '{"token":"${globals.github_token}"}',
         }],
       },
     });
@@ -1162,7 +1162,7 @@ describe("runbook authoring", () => {
   it.each([
     { type: "shell", command: "systemctl restart {{service}}" },
     { type: "http", method: "POST", url: "https://example.test", body: '{"service": {{service}}}' },
-    { type: "plugin", pluginId: "demo", pluginActionId: "run", pluginInput: '{"service": {{service}}}' },
+    { type: "connector", connectorId: "demo", connectorActionId: "run", connectorInput: '{"service": {{service}}}' },
   ] as const)("warns the reviewer when a $type parameter skips quoting", (step) => {
     const riskLabels = (raw: boolean) => createRunbookCreationProposal({
       id: "proposal-raw-parameter",
@@ -1238,16 +1238,16 @@ describe("runbook authoring", () => {
 
   it.each([
     ["shell", "docker ps --format '{{.Names}} {{.Image}} {{.Status}}'"],
-    ["plugin", "docker ps --format '{{.Names}} {{.Image}} {{.Status}}'"],
-    ["plugin", "docker inspect --type container --format '{{.Name}} {{with .State.Health}}{{.Status}}{{else}}none{{end}}' app"],
+    ["connector", "docker ps --format '{{.Names}} {{.Image}} {{.Status}}'"],
+    ["connector", "docker inspect --type container --format '{{.Name}} {{with .State.Health}}{{.Status}}{{else}}none{{end}}' app"],
   ] as const)("preserves literal Docker fields in a %s action: %s", (type, command) => {
     const shellAction = { id: "containers", type, title: "List containers", command };
-    const pluginAction = {
+    const connectorAction = {
       id: "containers", type, title: "List containers",
-      pluginId: "dashboard-ssh", pluginActionId: "execute",
-      pluginInput: JSON.stringify({ connectionId: "saved-connection", command }),
+      connectorId: "dashboard-ssh", connectorActionId: "execute",
+      connectorInput: JSON.stringify({ connectionId: "saved-connection", command }),
     };
-    let action: RunbookActionRecord = pluginAction;
+    let action: RunbookActionRecord = connectorAction;
     if (type === "shell") {
       action = shellAction;
     }
@@ -1255,7 +1255,7 @@ describe("runbook authoring", () => {
 
     let unknownParameter: RunbookActionRecord = {
       ...action,
-      pluginInput: JSON.stringify({ command: `${command} {{container}}` }),
+      connectorInput: JSON.stringify({ command: `${command} {{container}}` }),
     };
     if (type === "shell") {
       unknownParameter = { ...action, command: `${command} {{container}}` };

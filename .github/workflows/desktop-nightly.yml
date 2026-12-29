@@ -100,8 +100,8 @@ jobs:
       - name: Ensure Electron binary is installed
         run: pnpm --dir apps/desktop exec node node_modules/electron/install.js
 
-      - name: Build plugin artifacts and SDK
-        run: pnpm run plugins:build
+      - name: Build connector artifacts and SDK
+        run: pnpm run connectors:build
 
       - name: Run desktop tests
         run: pnpm --filter @bitsentry-ce/desktop test

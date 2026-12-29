@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { formatCustomerReportAnswerMessage } from '@bitsentry-ce/core/features/plugins'
+import { formatCustomerReportAnswerMessage } from '@bitsentry-ce/core/features/connectors'
 
 import {
   AgentRuntimeService,

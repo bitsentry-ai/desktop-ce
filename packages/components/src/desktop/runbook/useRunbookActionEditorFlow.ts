@@ -51,7 +51,7 @@ type UseRunbookActionEditorFlowOptions = {
     draftMode?: DraftReconcileMode,
   ) => void;
   validErrorSourceIds: Set<string>;
-  validPluginActionIdsByPluginId: Map<string, Set<string>>;
+  validConnectorActionIdsByConnectorId: Map<string, Set<string>>;
   llmModelOptions?: LlmModelOption[];
   /** Tells the user a step did not save; the open step keeps their edits so they can try again. */
   onActionSaveFailed?: (error: unknown) => void;
@@ -183,7 +183,7 @@ export function useRunbookActionEditorFlow({
   captureDesktopAnalyticsEvent,
   replaceRunbook,
   validErrorSourceIds,
-  validPluginActionIdsByPluginId,
+  validConnectorActionIdsByConnectorId,
   llmModelOptions = [],
   onActionSaveFailed,
   onActionDeleteFailed,
@@ -378,7 +378,7 @@ export function useRunbookActionEditorFlow({
       !canPersistRunbookAction(
         action,
         validErrorSourceIds,
-        validPluginActionIdsByPluginId,
+        validConnectorActionIdsByConnectorId,
         llmModelOptions,
       )
     ) {

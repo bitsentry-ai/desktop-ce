@@ -11,7 +11,7 @@ import {
 import type {
   ErrorSourceRow,
   LLMProviderDto,
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookLlmProviderKey,
 } from "../../services/contracts";
 import { LLM_PROVIDER_META } from "../../services/llm-provider-meta";
@@ -75,10 +75,10 @@ export function useRunbookResourceData({
     queryKey: [CE_QUERY_KEY_PREFIX, "runbook-error-sources"],
     queryFn: async () => (await ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {})).data,
   });
-  const { data: pluginDescriptors = [], isPending: pluginsLoading, isLoadingError: pluginsFailed, refetch: refetchPlugins } = useQuery({
+  const { data: connectorDescriptors = [], isPending: connectorsLoading, isLoadingError: connectorsFailed, refetch: refetchConnectors } = useQuery({
     ...resourceOptions,
-    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-plugins"],
-    queryFn: async () => (await ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {})).data,
+    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-connectors"],
+    queryFn: async () => (await ipcInvoke<{ data: ConnectorDescriptor[] }>("connectors:list", {})).data,
   });
   const { providers } = useDesktopProviderConfigs();
   const llmProviders = useMemo(() => toLlmProviders(providers), [providers]);
@@ -153,31 +153,31 @@ export function useRunbookResourceData({
     return options;
   }, [selectableLlmProviders]);
 
-  const validPluginActionIdsByPluginId = useMemo(
+  const validConnectorActionIdsByConnectorId = useMemo(
     () =>
       new Map(
-        pluginDescriptors.map((plugin) => [
-          plugin.id,
-          new Set(plugin.actions.map((action) => action.id)),
+        connectorDescriptors.map((connector) => [
+          connector.id,
+          new Set(connector.actions.map((action) => action.id)),
         ]),
       ),
-    [pluginDescriptors],
+    [connectorDescriptors],
   );
 
   return {
-    resourcesFailed: errorSourcesFailed || pluginsFailed,
+    resourcesFailed: errorSourcesFailed || connectorsFailed,
     retryResources() {
       if (errorSourcesFailed) void refetchErrorSources();
-      if (pluginsFailed) void refetchPlugins();
+      if (connectorsFailed) void refetchConnectors();
     },
     errorSourceOptions,
     errorSourceLabelsById,
     errorSourcesLoading,
     errorSourceCount: errorSources.length,
     validErrorSourceIds,
-    pluginDescriptors,
-    pluginsLoading,
-    validPluginActionIdsByPluginId,
+    connectorDescriptors,
+    connectorsLoading,
+    validConnectorActionIdsByConnectorId,
     llmProviderLabelsByKey,
     llmModelOptions,
     selectableLlmProviderCount: selectableLlmProviders.length,

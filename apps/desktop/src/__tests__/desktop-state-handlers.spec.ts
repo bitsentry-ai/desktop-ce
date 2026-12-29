@@ -58,7 +58,7 @@ function createDesktopStateDatabase() {
 }
 
 describe("desktop state handlers", () => {
-  it("round-trips plugin runbook action fields through syncRunbooks storage columns", async () => {
+  it("round-trips connector runbook action fields through syncRunbooks storage columns", async () => {
     const { db, runbookActionCreate } = createDesktopStateDatabase();
     const handlers = createDesktopStateHandlers(db);
 
@@ -67,7 +67,7 @@ describe("desktop state handlers", () => {
         runbooks: [
           {
             id: "runbook-1",
-            title: "Plugin runbook",
+            title: "Connector runbook",
             description: "",
             revisionNumber: 1,
             createdAt: "2026-06-01T00:00:00.000Z",
@@ -75,12 +75,12 @@ describe("desktop state handlers", () => {
             actions: [
               {
                 id: "action-1",
-                type: "plugin",
+                type: "connector",
                 title: "List GitHub issues",
-                pluginId: "github",
-                pluginActionId: "list_issues",
-                pluginInput: "{\"repo\":\"bitsentry\"}",
-                pluginAuth: "{\"token\":\"${globals.github_token}\"}",
+                connectorId: "github",
+                connectorActionId: "list_issues",
+                connectorInput: "{\"repo\":\"bitsentry\"}",
+                connectorAuth: "{\"token\":\"${globals.github_token}\"}",
               },
             ],
           },
@@ -89,7 +89,7 @@ describe("desktop state handlers", () => {
     ).resolves.toEqual({ ok: true, count: 1 });
 
     const dataMatch: unknown = expect.objectContaining({
-      type: "plugin",
+      type: "connector",
       sourceId: "github",
       query: "list_issues",
       body: "{\"repo\":\"bitsentry\"}",
@@ -98,7 +98,7 @@ describe("desktop state handlers", () => {
     expect(runbookActionCreate).toHaveBeenCalledWith({ data: dataMatch });
   });
 
-  it("omits empty plugin auth after state bootstrap round-trip", async () => {
+  it("omits empty connector auth after state bootstrap round-trip", async () => {
     const { db, runbookActionCreate } = createDesktopStateDatabase();
     const storedActions: Array<JsonObject> = [];
     const runbookRow = {
@@ -134,12 +134,12 @@ describe("desktop state handlers", () => {
           actions: [
             {
               id: "action-empty-auth",
-              type: "plugin",
+              type: "connector",
               title: "Query GitHub issues",
-              pluginId: "github",
-              pluginActionId: "list_issues",
-              pluginInput: '{"owner":"bitsentry-ai","repo":"api"}',
-              pluginAuth: "",
+              connectorId: "github",
+              connectorActionId: "list_issues",
+              connectorInput: '{"owner":"bitsentry-ai","repo":"api"}',
+              connectorAuth: "",
             },
           ],
         },
@@ -147,12 +147,12 @@ describe("desktop state handlers", () => {
       results: [],
     })) as {
       runbooks: Array<{
-        actions: Array<{ pluginAuth?: string }>;
+        actions: Array<{ connectorAuth?: string }>;
       }>;
     };
 
     expect(storedActions[0]).toMatchObject({ url: null });
-    expect(snapshot.runbooks[0]?.actions[0]?.pluginAuth).toBeUndefined();
+    expect(snapshot.runbooks[0]?.actions[0]?.connectorAuth).toBeUndefined();
   });
 
   it("keeps the window settings when the app stops while it empties the window storage", async () => {

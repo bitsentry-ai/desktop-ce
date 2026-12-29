@@ -1,8 +1,8 @@
-import IncidentIntegrationsRail, {
-  IntegrationsRailTriggers,
-  useDesktopIntegrationPorts,
-  useIntegrationsRailState,
-} from "../IncidentIntegrationsRail";
+import IncidentConnectorsRail, {
+  ConnectorsRailTriggers,
+  useDesktopConnectorPorts,
+  useConnectorsRailState,
+} from "../IncidentConnectorsRail";
 import {
   type ReactNode,
   type ComponentType,
@@ -205,7 +205,7 @@ export default function IncidentsPage({
   } = useIncidentProviderSelection(activeId);
   const sessionTokenUsage = useIncidentSessionStore((state) => selectIncidentTokenUsage(state.tokenUsage, activeId));
   const applySnapshotToIncident = useIncidentSessionStore((state) => state.applySnapshot);
-  const integrationPorts = useDesktopIntegrationPorts();
+  const connectorPorts = useDesktopConnectorPorts();
 
   // The id of the incident whose reader has scrolled up from the newest message, if any.
   const [scrolledUpIncidentId, setScrolledUpIncidentId] = useState<string | null>(null);
@@ -582,11 +582,11 @@ export default function IncidentsPage({
     turnRunning: incidentState === "RUNNING",
   });
   const artifactsOpen = artifactsPanel.open;
-  const integrationsRail = useIntegrationsRailState({
+  const connectorsRail = useConnectorsRailState({
     incidentId: activeId,
     runbookRailOpen: artifactsOpen,
     closeRunbookRail: artifactsPanel.close,
-    ...integrationPorts,
+    ...connectorPorts,
   });
 
   // ── Thread status for UI state machine ────────────────────────────────────────
@@ -620,7 +620,7 @@ export default function IncidentsPage({
     !hasConfiguredProvider;
   const isActiveProcessing = threadStatus === "streaming";
   const customerReportIntake = useCustomerReportIntake({
-    client: integrationPorts.customerReportIntake,
+    client: connectorPorts.customerReportIntake,
     threadId: activeIncident === null || isArchivedIncident ? null : activeId,
     busy: isActiveProcessing || activeIncident?.state === "RUNNING",
     send: (text) => handleSend({ accessLevel: selectedAccessLevel }, text),
@@ -639,7 +639,7 @@ export default function IncidentsPage({
   const topBarActions = (
     <>
       {activeIncident !== null && (
-        <IntegrationsRailTriggers state={integrationsRail} />
+        <ConnectorsRailTriggers state={connectorsRail} />
       )}
       {activeIncident !== null && artifactCount > 0 && (
         <Tooltip>
@@ -879,7 +879,7 @@ export default function IncidentsPage({
     <CitationRevealContext.Provider value={revealCitation}>
     <PageShell>
       <div className="relative flex flex-1 flex-col overflow-hidden">
-      <div inert={artifactsOpen || integrationsRail.open} className="flex min-h-0 flex-1 flex-col">
+      <div inert={artifactsOpen || connectorsRail.open} className="flex min-h-0 flex-1 flex-col">
         {/* Top bar */}
         {/* Below 640px the title takes the first row, up to two lines, and the status and actions move below it. */}
         <div className="bs-page-header flex min-h-[3.25rem] shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-4 py-2 sm:flex-nowrap">
@@ -1058,19 +1058,19 @@ export default function IncidentsPage({
         />
       )}
       {activeIncident !== null &&
-        (integrationPorts.resources !== undefined ||
-          integrationPorts.operations !== undefined) && (
-        <IncidentIntegrationsRail
+        (connectorPorts.resources !== undefined ||
+          connectorPorts.operations !== undefined) && (
+        <IncidentConnectorsRail
           key={`sources:${activeIncident.id}`}
           threadId={activeIncident.id}
           disabled={isArchivedIncident}
-          isOpen={integrationsRail.open}
-          view={integrationsRail.view}
-          onViewChange={integrationsRail.setView}
-          onClose={integrationsRail.close}
-          resources={integrationPorts.resources}
-          operations={integrationPorts.operations}
-          data={integrationsRail.data}
+          isOpen={connectorsRail.open}
+          view={connectorsRail.view}
+          onViewChange={connectorsRail.setView}
+          onClose={connectorsRail.close}
+          resources={connectorPorts.resources}
+          operations={connectorPorts.operations}
+          data={connectorsRail.data}
         />
       )}
       </div>

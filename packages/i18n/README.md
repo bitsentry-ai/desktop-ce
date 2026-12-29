@@ -148,7 +148,7 @@ Available: `date`, `time`, `dateTime`, `number`, `percent`, `compact`, `relative
 
 ## RTL languages
 
-Out of scope today — none of the 6 supported locales are RTL. When Arabic / Hebrew / Persian get added later, every `mr-*`/`ml-*`/`pl-*`/`pr-*` Tailwind class will need conversion to logical properties (`me-*`/`ms-*`/`ps-*`/`pe-*`). Tailwind v4 supports these natively but requires the `tailwindcss-rtl` plugin or manual sweep on v3.
+Out of scope today — none of the 6 supported locales are RTL. When Arabic / Hebrew / Persian get added later, every `mr-*`/`ml-*`/`pl-*`/`pr-*` Tailwind class will need conversion to logical properties (`me-*`/`ms-*`/`ps-*`/`pe-*`). Tailwind v4 supports these natively but requires the `tailwindcss-rtl` connector or manual sweep on v3.
 
 Don't pre-emptively retrofit logical properties now — too much churn for no immediate benefit.
 

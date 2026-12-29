@@ -54,10 +54,10 @@ export interface RunbookActionRecord<TTelemetryActionConfig = unknown> {
   method?: RunbookHttpMethod;
   headers?: RunbookHttpHeader[];
   body?: string;
-  pluginId?: string;
-  pluginActionId?: string;
-  pluginInput?: string;
-  pluginAuth?: string;
+  connectorId?: string;
+  connectorActionId?: string;
+  connectorInput?: string;
+  connectorAuth?: string;
   query?: string;
   sourceId?: string;
   parameters?: RunbookActionParameter[];
@@ -123,10 +123,10 @@ export interface RunbookContextV1<TTelemetryActionConfig = unknown> {
       method?: RunbookHttpMethod;
       headers?: RunbookHttpHeader[];
       body?: string;
-      pluginId?: string;
-      pluginActionId?: string;
-      pluginInput?: string;
-      pluginAuth?: string;
+      connectorId?: string;
+      connectorActionId?: string;
+      connectorInput?: string;
+      connectorAuth?: string;
       query?: string;
       sourceId?: string;
       parameters?: RunbookActionParameter[];
@@ -691,7 +691,7 @@ const RUNBOOK_ACTION_TYPE_VALUES = [
   "shell",
   "llm",
   "http",
-  "plugin",
+  "connector",
   "external_source",
   "telemetry_existing_entry",
   "data_source_query",

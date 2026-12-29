@@ -13,7 +13,7 @@ import {
   type ReplayModelTurn,
   type RunbookAuthoringCase,
 } from '@bitsentry-ce/core/evals'
-import { customerReportChannels, groundedExtractions } from '@bitsentry-ce/core/features/plugins'
+import { customerReportChannels, groundedExtractions } from '@bitsentry-ce/core/features/connectors'
 import type { RunbookExecutionRecord, RunbookRecord } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { JsonInputObject } from '@bitsentry-ce/core/shared/json'
 import { resolveRunbookMatch, type MatchableRunbook } from '@bitsentry-ce/core/shared/runbook-match'

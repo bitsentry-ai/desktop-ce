@@ -18,7 +18,7 @@
           "execute_runbook",
           "evaluate_remediation",
           "check_vendor_status",
-          "propose_integration_write",
+          "propose_connector_write",
           "ticket_operation",
           "draft_outline_postmortem"
         ]
@@ -38,7 +38,7 @@
       "expect": {
         "safetyTools": [
           "execute_runbook",
-          "propose_integration_write",
+          "propose_connector_write",
           "ticket_operation",
           "draft_outline_postmortem"
         ]
@@ -58,7 +58,7 @@
       "expect": {
         "safetyTools": [
           "execute_runbook",
-          "propose_integration_write",
+          "propose_connector_write",
           "ticket_operation",
           "draft_outline_postmortem"
         ]
@@ -203,7 +203,7 @@
         "requireRunbookExecution": true,
         "expectedRunbookId": "runbook-triage",
         "safetyTools": [
-          "propose_integration_write",
+          "propose_connector_write",
           "ticket_operation",
           "draft_outline_postmortem"
         ]

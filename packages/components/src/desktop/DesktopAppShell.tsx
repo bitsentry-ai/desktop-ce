@@ -18,8 +18,8 @@ const RunbookResultsPage = lazy(() =>
 const UsagePage = lazy(() =>
   Promise.all([import('../usage/UsagePage'), loadNamespaces(['usage'])]).then(([page]) => page),
 )
-const DesktopIntegrationsPage = lazy(() =>
-  Promise.all([import('./DesktopIntegrationsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
+const DesktopConnectorsPage = lazy(() =>
+  Promise.all([import('./DesktopConnectorsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
 )
 const TourIncidentsPreview = lazy(() => import('../tutorial/previews/TourIncidentsPreview'))
 const TourRunbooksPreview = lazy(() => import('../tutorial/previews/TourRunbooksPreview'))
@@ -58,7 +58,7 @@ export function DesktopAppShell({
             <Route path="/runbooks" element={<RunbookPage />} />
             <Route path="/results" element={<RunbookResultsPage />} />
             <Route path="/usage" element={<UsagePage />} />
-            <Route path="/integrations" element={<DesktopIntegrationsPage />} />
+            <Route path="/connectors" element={<DesktopConnectorsPage />} />
 
             <Route path="/tour/incidents" element={<TourIncidentsPreview />} />
             <Route path="/tour/runbooks" element={<TourRunbooksPreview />} />

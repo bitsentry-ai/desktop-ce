@@ -1,21 +1,21 @@
 import { useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { BookOpen, ChevronDown, Clock, FileText, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import type { IntegrationOperation } from "@bitsentry-ce/core/features/plugins";
+import type { ConnectorOperation } from "@bitsentry-ce/core/features/connectors";
 import { Badge } from "../ui/badge";
 import type { useIncidentArtifactsData } from "./IncidentArtifactsPanel";
 import { RunbookResultsView } from "./IncidentArtifactsRail";
-import { useSourceActions } from "./IncidentIntegrationsRail";
-import { useOperationDecisions } from "./IntegrationActionsView";
-import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
-import { needsReview, type IntegrationDelivery } from "./IntegrationDeliveriesView";
+import { useSourceActions } from "./IncidentConnectorsRail";
+import { useOperationDecisions } from "./ConnectorActionsView";
+import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./ConnectorArtifactCards";
+import { needsReview, type ConnectorDelivery } from "./ConnectorDeliveriesView";
 import {
-  IntegrationSourcesView,
+  ConnectorSourcesView,
   deadlineLevelLabel,
   deadlineSummary,
   resourceKey,
   useExecutionPanelState,
-} from "./IntegrationSourcesView";
+} from "./ConnectorSourcesView";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
 import { OverlayDrawer } from "../ui/overlay-drawer";
 
@@ -92,7 +92,7 @@ export default function IncidentArtifactsDrawer({
   const nothingToShow = needYou === 0 && !showSources && !showRunbooks && !showActions && !showDeliveries;
   const title = t("incidents.artifactsPanel.title");
 
-  const operationCard = (row: IntegrationOperation) => {
+  const operationCard = (row: ConnectorOperation) => {
     if (operations === undefined) return null;
     const cardId = `operation:${row.id}`;
     return (
@@ -110,7 +110,7 @@ export default function IncidentArtifactsDrawer({
       />
     );
   };
-  const deliveryCard = (row: IntegrationDelivery) => {
+  const deliveryCard = (row: ConnectorDelivery) => {
     if (deliveries === undefined) return null;
     const cardId = `delivery:${row.id}`;
     return (
@@ -166,7 +166,7 @@ export default function IncidentArtifactsDrawer({
                   key={`deadline:${resourceKey(row)}`}
                   icon={Clock}
                   title={row.title}
-                  actionLabel={t("incidents.integrationResources.deadlines.view")}
+                  actionLabel={t("incidents.connectorResources.deadlines.view")}
                   onAction={() => { scrollTo(sourcesSectionRef); }}
                   subtitle={`${deadlineLevelLabel(level, t)} · ${due.detail}`}
                   badge={<Badge variant={due.variant} className="whitespace-nowrap">{due.label}</Badge>}
@@ -205,11 +205,11 @@ export default function IncidentArtifactsDrawer({
         </DrawerSection>
 
         <DrawerSection
-          label={t("incidents.integrationRail.sources")}
+          label={t("incidents.connectorRail.sources")}
           visible={showSources}
           sectionRef={sourcesSectionRef}
         >
-          <IntegrationSourcesView
+          <ConnectorSourcesView
             threadId={threadId}
             rows={sources.rows}
             failed={sources.failed}
@@ -231,14 +231,14 @@ export default function IncidentArtifactsDrawer({
           )}
         </DrawerSection>
 
-        <DrawerSection label={t("incidents.integrationRail.ticketActions")} visible={showActions}>
+        <DrawerSection label={t("incidents.connectorRail.ticketActions")} visible={showActions}>
           {(actions.failed || decisions.failed) && (
-            <p role="alert" className={ERROR_BOX}>{t("incidents.integrationWrites.error")}</p>
+            <p role="alert" className={ERROR_BOX}>{t("incidents.connectorWrites.error")}</p>
           )}
           <div className={ROWS}>{sectionOperations.map(operationCard)}</div>
         </DrawerSection>
 
-        <DrawerSection label={t("incidents.integrationRail.deliveries")} visible={showDeliveries}>
+        <DrawerSection label={t("incidents.connectorRail.deliveries")} visible={showDeliveries}>
           {deliveryRows.failed && <p role="alert" className={ERROR_BOX}>{t("incidents.deliveries.error")}</p>}
           <div className={ROWS}>{sectionDeliveries.map(deliveryCard)}</div>
         </DrawerSection>

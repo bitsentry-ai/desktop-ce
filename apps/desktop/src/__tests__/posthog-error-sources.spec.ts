@@ -13,12 +13,12 @@ import type { DbRow } from '@bitsentry-ce/core/features/desktop/desktop-database
 import type { DesktopOAuthSettingsDatabase } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-manager'
 import type { OAuthProviderConfig } from '@bitsentry-ce/core/features/error-sources/desktop-oauth-manager'
 import {
-  DesktopPluginRuntimeService,
-  type DesktopPluginExecutionRequest,
-  type DesktopPluginExecutionResult,
-  DesktopPluginDescriptor,
-} from '@bitsentry-ce/core/features/plugins'
-import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/features/plugins/node'
+  DesktopConnectorRuntimeService,
+  type DesktopConnectorExecutionRequest,
+  type DesktopConnectorExecutionResult,
+  DesktopConnectorDescriptor,
+} from '@bitsentry-ce/core/features/connectors'
+import { createDesktopNodeConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors/node'
 
 function spawnBrowser() {
   const child = Object.assign(new EventEmitter(), { unref: () => undefined })
@@ -101,24 +101,24 @@ const posthogOauthConfig: OAuthProviderConfig = {
   publicClient: true,
 }
 
-function createPluginRuntime(
-  descriptors: DesktopPluginDescriptor[],
+function createConnectorRuntime(
+  descriptors: DesktopConnectorDescriptor[],
   executeAction?: (
-    input: DesktopPluginExecutionRequest,
-  ) => Promise<DesktopPluginExecutionResult>,
-): DesktopPluginRuntimeService {
-  return new (class TestPluginRuntimeService extends DesktopPluginRuntimeService {
-    listPlugins() {
+    input: DesktopConnectorExecutionRequest,
+  ) => Promise<DesktopConnectorExecutionResult>,
+): DesktopConnectorRuntimeService {
+  return new (class TestConnectorRuntimeService extends DesktopConnectorRuntimeService {
+    listConnectors() {
       return descriptors
     }
 
-    getPlugin(pluginId: string) {
-      return descriptors.find((plugin) => plugin.id === pluginId) ?? null
+    getConnector(connectorId: string) {
+      return descriptors.find((connector) => connector.id === connectorId) ?? null
     }
 
     executeAction(
-      input: DesktopPluginExecutionRequest,
-    ): Promise<DesktopPluginExecutionResult> {
+      input: DesktopConnectorExecutionRequest,
+    ): Promise<DesktopConnectorExecutionResult> {
       if (executeAction !== undefined) {
         return executeAction(input)
       }
@@ -131,15 +131,15 @@ function createPluginRuntime(
 }
 
 function createOAuthDescriptor(input: {
-  pluginId: string
+  connectorId: string
   sourceType: 'github' | 'posthog'
   oauth?: OAuthProviderConfig
-}): DesktopPluginDescriptor {
+}): DesktopConnectorDescriptor {
   return {
-    id: input.pluginId,
-    name: input.pluginId,
+    id: input.connectorId,
+    name: input.connectorId,
     version: 'test',
-    description: `${input.pluginId} OAuth test plugin`,
+    description: `${input.connectorId} OAuth test connector`,
     type: "data_source",
     metadata: {
       dataSource: {
@@ -165,9 +165,9 @@ function createOAuthDescriptor(input: {
   }
 }
 
-function createRepoPluginRuntime() {
-  return createDesktopNodePluginRuntimeService([
-    path.resolve(process.cwd(), '../../packages/plugins'),
+function createRepoConnectorRuntime() {
+  return createDesktopNodeConnectorRuntimeService([
+    path.resolve(process.cwd(), '../../packages/connectors'),
   ])
 }
 
@@ -176,10 +176,10 @@ describe('posthog error source support', () => {
     vi.restoreAllMocks()
   })
 
-  it('accepts PostHog code-plugin create inputs in the shared schema', () => {
+  it('accepts PostHog code-connector create inputs in the shared schema', () => {
     expect(
       createErrorSourceSchema.parse({
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         sourceType: 'posthog',
         name: 'Production PostHog',
         setupValues: {
@@ -189,7 +189,7 @@ describe('posthog error source support', () => {
         },
       }),
     ).toMatchObject({
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       sourceType: 'posthog',
       setupValues: {
         authToken: 'phx-token',
@@ -199,10 +199,10 @@ describe('posthog error source support', () => {
     })
   })
 
-  it('accepts first-party code-plugin create inputs in the shared schema', () => {
+  it('accepts first-party code-connector create inputs in the shared schema', () => {
     expect(
       createErrorSourceSchema.parse({
-        pluginId: 'github',
+        connectorId: 'github',
         sourceType: 'github',
         name: 'GitHub Issues',
         setupValues: {
@@ -214,7 +214,7 @@ describe('posthog error source support', () => {
         },
       }),
     ).toMatchObject({
-      pluginId: 'github',
+      connectorId: 'github',
       sourceType: 'github',
       name: 'GitHub Issues',
       logLevelThreshold: 'error',
@@ -226,9 +226,9 @@ describe('posthog error source support', () => {
   it('fetches PostHog project details through a project-based endpoint', async () => {
     const received = receiveRequests({ id: 177710, name: 'Default project', organization: 'org-1' })
 
-    const runtime = createRepoPluginRuntime()
+    const runtime = createRepoConnectorRuntime()
     const result = await runtime.executeAction({
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       actionId: 'get_project',
       auth: {
         accessToken: 'phx-token',
@@ -254,10 +254,10 @@ describe('posthog error source support', () => {
   })
 
   it('routes PostHog OAuth authorize and token requests through the selected base URL', async () => {
-    const runtime = createRepoPluginRuntime()
+    const runtime = createRepoConnectorRuntime()
 
     const authorizeResult = await runtime.executeAction({
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       actionId: 'build_authorize_url',
       auth: {
         baseUrl: 'https://eu.posthog.com',
@@ -284,7 +284,7 @@ describe('posthog error source support', () => {
 
     await expect(
       runtime.executeAction({
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         actionId: 'exchange_code_for_token',
         auth: {
           baseUrl: 'https://eu.posthog.com',
@@ -305,7 +305,7 @@ describe('posthog error source support', () => {
     })
 
     await runtime.executeAction({
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       actionId: 'refresh_token',
       auth: {
         baseUrl: 'https://eu.posthog.com',
@@ -331,13 +331,13 @@ describe('posthog error source support', () => {
     ])
   })
 
-  it('starts OAuth for index-installed plugin source types', async () => {
+  it('starts OAuth for index-installed connector source types', async () => {
     const { db, stored } = settingDb()
-    const received: DesktopPluginExecutionRequest[] = []
-    const executeAction = async (input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> => {
+    const received: DesktopConnectorExecutionRequest[] = []
+    const executeAction = async (input: DesktopConnectorExecutionRequest): Promise<DesktopConnectorExecutionResult> => {
       received.push(input)
       return {
-        pluginId: 'github',
+        connectorId: 'github',
         actionId: 'build_authorize_url',
         ok: true,
         status: 200,
@@ -349,9 +349,9 @@ describe('posthog error source support', () => {
     }
     const manager = new OauthManagerService(
       db,
-      createPluginRuntime([
+      createConnectorRuntime([
         createOAuthDescriptor({
-          pluginId: 'github',
+          connectorId: 'github',
           sourceType: 'github',
           oauth: {
             envClientIdName: 'GITHUB_OAUTH_CLIENT_ID',
@@ -367,14 +367,14 @@ describe('posthog error source support', () => {
     )
 
     const initiated = await manager.initiateOAuth('github', {
-      pluginId: 'github',
+      connectorId: 'github',
       clientId: 'client-id',
     })
 
     expect(initiated.authUrl).toBe('https://github.com/login/oauth/authorize?state=state-1')
     expect(received).toMatchObject([
       {
-        pluginId: 'github',
+        connectorId: 'github',
         actionId: 'build_authorize_url',
         input: {
           clientId: 'client-id',
@@ -383,16 +383,16 @@ describe('posthog error source support', () => {
         },
       },
     ])
-    expect(stored()).toMatchObject([{ sourceType: 'github', pluginId: 'github' }])
+    expect(stored()).toMatchObject([{ sourceType: 'github', connectorId: 'github' }])
   })
 
-  it('starts OAuth for code plugins without host-owned base URL restrictions', async () => {
+  it('starts OAuth for code connectors without host-owned base URL restrictions', async () => {
     const { db, stored } = settingDb()
-    const received: DesktopPluginExecutionRequest[] = []
-    const executeAction = async (input: DesktopPluginExecutionRequest): Promise<DesktopPluginExecutionResult> => {
+    const received: DesktopConnectorExecutionRequest[] = []
+    const executeAction = async (input: DesktopConnectorExecutionRequest): Promise<DesktopConnectorExecutionResult> => {
       received.push(input)
       return {
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         actionId: 'build_authorize_url',
         ok: true,
         status: 200,
@@ -404,9 +404,9 @@ describe('posthog error source support', () => {
     }
     const manager = new OauthManagerService(
       db,
-      createPluginRuntime([
+      createConnectorRuntime([
         createOAuthDescriptor({
-          pluginId: 'posthog',
+          connectorId: 'posthog',
           sourceType: 'posthog',
           oauth: posthogOauthConfig,
         }),
@@ -415,7 +415,7 @@ describe('posthog error source support', () => {
     )
 
     const initiated = await manager.initiateOAuth('posthog', {
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       clientId: 'client-id',
       baseUrl: 'https://self-hosted.posthog.internal',
     })
@@ -423,7 +423,7 @@ describe('posthog error source support', () => {
     expect(initiated.authUrl).toBe('https://posthog.example/oauth?state=state-1')
     expect(received).toMatchObject([
       {
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         actionId: 'build_authorize_url',
         auth: { baseUrl: 'https://self-hosted.posthog.internal' },
         input: { clientId: 'client-id' },
@@ -432,19 +432,19 @@ describe('posthog error source support', () => {
     expect(stored()).toMatchObject([
       {
         sourceType: 'posthog',
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         providerBaseUrl: 'https://self-hosted.posthog.internal',
       },
     ])
   })
 
-  it('rejects code plugins without plugin OAuth metadata', async () => {
+  it('rejects code connectors without connector OAuth metadata', async () => {
     const { db, stored } = settingDb()
     const manager = new OauthManagerService(
       db,
-      createPluginRuntime([
+      createConnectorRuntime([
         createOAuthDescriptor({
-          pluginId: 'posthog',
+          connectorId: 'posthog',
           sourceType: 'posthog',
         }),
       ]),
@@ -452,7 +452,7 @@ describe('posthog error source support', () => {
 
     await expect(
       manager.initiateOAuth('posthog', {
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         clientId: 'client-id',
         baseUrl: 'https://eu.posthog.com',
       }),
@@ -464,12 +464,12 @@ describe('posthog error source support', () => {
     const { db, stored } = settingDb()
     const manager = new OauthManagerService(
       db,
-      createRepoPluginRuntime(),
+      createRepoConnectorRuntime(),
       { spawnProcess: spawnBrowser },
     )
 
     const initiated = await manager.initiateOAuth('posthog', {
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       clientId: 'client-id',
       baseUrl: 'https://eu.posthog.com',
     })
@@ -478,7 +478,7 @@ describe('posthog error source support', () => {
     expect(stored()).toMatchObject([
       {
         sourceType: 'posthog',
-        pluginId: 'posthog',
+        connectorId: 'posthog',
         providerBaseUrl: 'https://eu.posthog.com',
       },
     ])
@@ -489,7 +489,7 @@ describe('posthog error source support', () => {
     })
 
     await manager.completeOAuth('posthog', {
-      pluginId: 'posthog',
+      connectorId: 'posthog',
       code: 'code-1',
       state: initiated.state,
       clientId: 'client-id',

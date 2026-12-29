@@ -1,10 +1,10 @@
 import type { JsonInputObject, JsonObject, ToolJsonSchema } from './json.types.js'
 import {
-  extractIntegrationResources,
+  extractConnectorResources,
   parseCustomerReportAnswerMessage,
   parseCustomerReportDismissMessage,
   parseCustomerReportMessage,
-} from '@bitsentry-ce/core/features/plugins'
+} from '@bitsentry-ce/core/features/connectors'
 /**
  * Agent Runtime Service
  *
@@ -71,7 +71,7 @@ import {
 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { RunbookGateway, RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import { takesRawValue } from '@bitsentry-ce/core/features/runbooks/runbooks.schemas'
-import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
+import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
 import {
   CUSTOMER_REPORT_INTAKE_PROMPT,
   executeHostTool,
@@ -246,7 +246,7 @@ function hasCompleteAuthoringPersistence(
 }
 
 const DEFAULT_AGENT_SESSION_TIMEOUT_MS = 300_000
-const INTEGRATION_READ_TIMEOUT_MS = 30_000
+const CONNECTOR_READ_TIMEOUT_MS = 30_000
 const AGENT_LOOP_SHUTDOWN_WAIT_MS = 5_000
 const MAX_TOOL_ITERATIONS = 10
 const MAX_MESSAGE_HISTORY = 50
@@ -969,7 +969,7 @@ function parseRunbookStepStructuredOutput(step: RunbookExecutionStepRecord): Jso
     return structuredOutput
   }
 
-  if (step.type !== 'plugin' || typeof step.output !== 'string') {
+  if (step.type !== 'connector' || typeof step.output !== 'string') {
     return null
   }
 
@@ -1584,7 +1584,7 @@ export class AgentRuntimeService {
     private readonly debugHooks: AgentRuntimeDebugHooks = DEFAULT_AGENT_RUNTIME_DEBUG_HOOKS,
     private readonly runbookStore?: AgentRuntimeRunbookStore,
     private readonly onRunbooksChanged?: () => void,
-    private readonly pluginRuntime?: DesktopPluginRuntimeService,
+    private readonly connectorRuntime?: DesktopConnectorRuntimeService,
     private readonly authoringProposalStore?: RunbookAuthoringProposalPersistence,
     private readonly loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader,
     private readonly saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
@@ -3484,35 +3484,35 @@ export class AgentRuntimeService {
       listAuthorableRunbooks: () => this.getRunbookStore().list(),
       saveRunbookAuthoringProposal: (proposal) =>
         this.authoringProposalStore?.save(proposal) ?? Promise.resolve(),
-      pluginRuntime: this.pluginRuntime,
-      integrationConnections: {
-        listResources: () => session.incidentThreadId && this.pluginRuntime ? this.pluginRuntime.refreshIntegrationResources(session.incidentThreadId) : Promise.resolve([]),
+      connectorRuntime: this.connectorRuntime,
+      connectorConnections: {
+        listResources: () => session.incidentThreadId && this.connectorRuntime ? this.connectorRuntime.refreshConnectorResources(session.incidentThreadId) : Promise.resolve([]),
         proposeWrite: async (request, meta) => {
-          if (!session.incidentThreadId || this.pluginRuntime === undefined) throw new Error('An active conversation is required.');
-          return this.pluginRuntime.getIntegrationOperations().propose(session.incidentThreadId, request, meta);
+          if (!session.incidentThreadId || this.connectorRuntime === undefined) throw new Error('An active conversation is required.');
+          return this.connectorRuntime.getConnectorOperations().propose(session.incidentThreadId, request, meta);
         },
-        getCustomerReport: (id) => session.incidentThreadId && this.pluginRuntime ? this.pluginRuntime.getCustomerReports().get(session.incidentThreadId, id) : Promise.resolve(null),
-        list: () => this.pluginRuntime?.listIntegrationConnections() ?? Promise.resolve([]),
+        getCustomerReport: (id) => session.incidentThreadId && this.connectorRuntime ? this.connectorRuntime.getCustomerReports().get(session.incidentThreadId, id) : Promise.resolve(null),
+        list: () => this.connectorRuntime?.listConnectorConnections() ?? Promise.resolve([]),
         executeRead: async (request, expectedConnection, readOptions) => {
-          const pluginRuntime = this.pluginRuntime
-          if (pluginRuntime === undefined) throw new Error('Plugin runtime is unavailable.');
-          const connection = (await pluginRuntime.listIntegrationConnections()).find((row) => row.id === request.connectionId);
+          const connectorRuntime = this.connectorRuntime
+          if (connectorRuntime === undefined) throw new Error('Connector runtime is unavailable.');
+          const connection = (await connectorRuntime.listConnectorConnections()).find((row) => row.id === request.connectionId);
           const action = connection?.actions.find((row) => row.id === request.actionId);
           if (action?.riskLevel !== 'read') throw new Error('Only read actions are allowed here.');
-          const deadlineAt = Date.now() + INTEGRATION_READ_TIMEOUT_MS
-          // Race the plugin against the deadline: a plugin that ignores its signal must not hold the chat turn.
+          const deadlineAt = Date.now() + CONNECTOR_READ_TIMEOUT_MS
+          // Race the connector against the deadline: a connector that ignores its signal must not hold the chat turn.
           const result = await runOrchestratedOperation({
-            operation: 'Integration read',
+            operation: 'Connector read',
             signal: session.abortController.signal,
-            timeoutMs: INTEGRATION_READ_TIMEOUT_MS,
-            execute: (signal) => pluginRuntime.executeIntegrationAction(request, { signal, deadlineAt }, { requiredRiskLevel: 'read', expectedConnection }),
+            timeoutMs: CONNECTOR_READ_TIMEOUT_MS,
+            execute: (signal) => connectorRuntime.executeConnectorAction(request, { signal, deadlineAt }, { requiredRiskLevel: 'read', expectedConnection }),
           });
           if (result.ok && connection && session.incidentThreadId && readOptions?.capture !== false) {
             // Linking a resource is bookkeeping: if it fails, the read the engineer asked for still succeeded, and says so.
             try {
-              await pluginRuntime.getIntegrationResources().save(extractIntegrationResources(session.incidentThreadId, connection, result.data));
+              await connectorRuntime.getConnectorResources().save(extractConnectorResources(session.incidentThreadId, connection, result.data));
             } catch (error) {
-              log.warn('Could not retain integration resources', { error: error instanceof Error ? error.message : String(error) });
+              log.warn('Could not retain connector resources', { error: error instanceof Error ? error.message : String(error) });
               return { ...result, resourceWarning: true };
             }
           }
@@ -3525,7 +3525,7 @@ export class AgentRuntimeService {
   }
 
   private customerReportIntakeField(session: AgentSession) {
-    if (session.incidentThreadId === undefined || this.pluginRuntime === undefined) return {}
+    if (session.incidentThreadId === undefined || this.connectorRuntime === undefined) return {}
     return { customerReportIntake: this.customerReportIntakePort(session.incidentThreadId, session) }
   }
 
@@ -3538,13 +3538,13 @@ export class AgentRuntimeService {
   private customerReportIntakePort(threadId: string, session: AgentSession): CustomerReportIntakePort {
     return {
       start: (start) => {
-        const pluginRuntime = this.pluginRuntime
-        if (pluginRuntime === undefined) throw new Error('Plugin runtime is unavailable.')
+        const connectorRuntime = this.connectorRuntime
+        if (connectorRuntime === undefined) throw new Error('Connector runtime is unavailable.')
         const engineerMessages = session.snapshot.messages.flatMap((message) => {
           if (message.kind !== 'user') return []
           return [isCustomerReportChatMessage(message.text) ? message.text : readChatMessageText(threadMessageToLlmMessage(message)?.content ?? '')]
         })
-        return pluginRuntime.getCustomerReportIntake().start(threadId, { start, timeZone: deviceTimeZone(), engineerMessages })
+        return connectorRuntime.getCustomerReportIntake().start(threadId, { start, timeZone: deviceTimeZone(), engineerMessages })
       },
     }
   }

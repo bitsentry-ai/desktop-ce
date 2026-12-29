@@ -9,7 +9,7 @@ import {
   type CustomerReportIntakeStart,
   type CustomerReportIntakeStore,
   type CustomerReportStore,
-} from '../src/features/plugins'
+} from '../src/features/connectors'
 import { executeHostTool, type HostToolContext } from '../src/features/agent-runtime/host-tools'
 import type { RunbookGateway } from '../src/features/runbooks/runbook.gateway'
 

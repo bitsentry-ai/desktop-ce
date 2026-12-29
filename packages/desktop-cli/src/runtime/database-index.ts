@@ -1,6 +1,6 @@
 import { archiveRetiredDesktopData } from './archiveRetiredDesktopData.js'
 import log from 'electron-log'
-import { ensureIntegrationStorageSchema } from './ensureIntegrationStorageSchema.js'
+import { ensureConnectorStorageSchema } from './ensureConnectorStorageSchema.js'
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, unlink } from 'fs/promises'
 import path from 'path'
@@ -15,13 +15,14 @@ import {
 import { clearStoredSourceSecrets } from './clearStoredSourceSecrets.js'
 import { getDatabasePath, getDatabaseUrl } from './database-paths.js'
 import { clearWindowStorage } from './electron-app.js'
-import { LocalPluginCredentialsStore } from './plugin-credentials-store.js'
+import { LocalConnectorCredentialsStore } from './connector-credentials-store.js'
 import { getRuntimeUserDataPath } from './runtime-paths.js'
+import { renamePluginData } from './renamePluginData.js'
 import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSecrets.js'
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 24
+const DATABASE_SCHEMA_VERSION = 25
 const SOURCE_SECRETS_ERASED_KEY = 'error-source-secrets-erased'
 const DATABASE_LOCK_WAIT_MS = 30_000
 const DATABASE_LOCK_RETRY_DELAY_MS = 100
@@ -110,7 +111,7 @@ export async function initializeDatabase(): Promise<DbClient> {
 
   try {
     db = await openDatabase(databasePath)
-    db.secretVault = new LocalPluginCredentialsStore(getRuntimeUserDataPath())
+    db.secretVault = new LocalConnectorCredentialsStore(getRuntimeUserDataPath())
     log.info('[database] Connected to SQLite')
 
     // FULL fsyncs the WAL on every commit, on the main thread. In WAL mode NORMAL only
@@ -271,7 +272,7 @@ async function migrateCoreSchema(): Promise<void> {
     await addColumnIfMissing(settingColumns, 'Setting', 'createdAt', `"createdAt" DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'`)
     await addColumnIfMissing(settingColumns, 'Setting', 'updatedAt', `"updatedAt" DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00'`)
 
-    // Phase 5: Error source integration tables
+    // Phase 5: Error source connector tables
     await getDb().$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "ErrorSource" (
         "id" TEXT NOT NULL PRIMARY KEY,
@@ -683,7 +684,7 @@ const BASE_MIGRATIONS = [
   [2, 'telemetry_diagnosis_cve_schema'],
   [3, 'job_schedule_registry_and_durability'],
   [4, 'worker_core_parity_alignment'],
-  [5, 'error_source_integration_schema'],
+  [5, 'error_source_connector_schema'],
   [6, 'error_source_log_level_threshold'],
   [7, 'diagnosis_multi_source_generalization'],
   [8, 'desktop_phase1_product_state'],
@@ -752,7 +753,10 @@ async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): 
   try {
     await sealStoredRunbookSecrets(client, vault)
     await eraseFreePages(client)
-    await rewriteDatabaseCopies((copy) => sealStoredRunbookSecrets(copy, vault))
+    await rewriteDatabaseCopies(async (copy) => {
+      await renamePluginData(copy)
+      await sealStoredRunbookSecrets(copy, vault)
+    })
     await markMigrationApplied(23, 'erase_unsealed_runbook_secrets')
   } catch (error) {
     // Without a key store, or while another process reads the database, the old data stays as it is and the next start
@@ -792,8 +796,9 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
     await markMigrationApplied(17, 'runbook_execution_event_journal')
     await getDb().retireLegacyTables(archiveRetiredDesktopData)
     if (!appliedVersions.has(19)) await markMigrationApplied(19, 'remove_retired_persistence')
-    await ensureIntegrationStorageSchema(getDb())
-    await markMigrationApplied(18, 'generic_integration_storage')
+    await renamePluginData(client)
+    await ensureConnectorStorageSchema(getDb())
+    await markMigrationApplied(18, 'generic_connector_storage')
     await markMigrationApplied(20, 'incident_messages_and_agent_queue')
     if (!appliedVersions.has(21)) {
       await purgeFailedRunbookAuthoringAttempts()
@@ -801,7 +806,10 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
     }
     if (!appliedVersions.has(23)) await sealRunbookSecrets(client, vault)
     // Without 23 the next start must run this again to seal the secrets.
-    if ((await getAppliedMigrationVersions()).has(23)) await markMigrationApplied(24, 'repair_setting_columns')
+    if ((await getAppliedMigrationVersions()).has(23)) {
+      await markMigrationApplied(24, 'repair_setting_columns')
+      await markMigrationApplied(25, 'connector_names')
+    }
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 
     log.info('[database] Schema tables ensured')

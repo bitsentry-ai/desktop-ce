@@ -111,7 +111,7 @@ function DesktopDragRevalidationHarness() {
     captureDesktopAnalyticsEvent: () => undefined,
     replaceRunbook: () => undefined,
     validErrorSourceIds: new Set(),
-    validPluginActionIdsByPluginId: new Map(),
+    validConnectorActionIdsByConnectorId: new Map(),
   });
   const [DragProvider] = useState<React.ComponentProps<typeof RunbookEditorView>["DragDropProvider"]>(() => function TestDragProvider({ children, onDragEnd }: Parameters<React.ComponentProps<typeof RunbookEditorView>["DragDropProvider"]>[0]) {
     const finish = (canceled: boolean) => {
@@ -152,9 +152,9 @@ function DesktopDragRevalidationHarness() {
     errorSourcesLoading={false}
     errorSourceCount={0}
     validErrorSourceIds={new Set()}
-    pluginDescriptors={[]}
-    pluginsLoading={false}
-    validPluginActionIdsByPluginId={new Map()}
+    connectorDescriptors={[]}
+    connectorsLoading={false}
+    validConnectorActionIdsByConnectorId={new Map()}
     llmProviderLabelsByKey={{}}
     llmModelOptions={[]}
     selectableLlmProviderCount={0}
@@ -221,7 +221,7 @@ describe("RunbookActionList render outcomes", () => {
         )}
         renderEmpty={() => null}
         typeOptions={[]}
-        plugins={[]}
+        connectors={[]}
         onRequestAdd={() => true}
         onAddActionAt={() => undefined}
         t={(key) => Object.entries(translations).find(([name]) => name === key)?.[1] ?? key}

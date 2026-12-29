@@ -179,7 +179,7 @@ function ListValue({ items, depth, complete, name }: { items: unknown[]; depth: 
 /** A string that holds a JSON list or object long enough to stretch the view; shorter ones read fine as text. */
 const FOLDED_JSON_TEXT = 160;
 
-/** JSON carried as a string, such as findings handed to a plugin: folded to its size, readable values one click away. */
+/** JSON carried as a string, such as findings handed to a connector: folded to its size, readable values one click away. */
 function JsonTextValue({ value }: { value: object }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);

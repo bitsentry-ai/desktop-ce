@@ -69,7 +69,7 @@ function sentSecrets({ input }: RunbookExecutionStepRecord): string[] {
 /** JSON of runbooks or run steps as a model may see it: no step login, and no typed-in header or URL value that can be a secret. */
 export function stringifyForModel(value: unknown): string {
   return JSON.stringify(value, (key, item: unknown) => {
-    if (key === "pluginAuth" && typeof item === "string" && item !== "") return HIDDEN;
+    if (key === "connectorAuth" && typeof item === "string" && item !== "") return HIDDEN;
     if ((key === "url" || key === "urlTemplate") && typeof item === "string") return hideUrlSecrets(item);
     if ((key === "headers" || key === "headersTemplate") && Array.isArray(item)) {
       return item.map((header: unknown) => (holdsSecret(header) ? { ...header, value: HIDDEN } : header));
@@ -107,8 +107,8 @@ function keptFields(proposed: RunbookActionRecord, earlier: RunbookActionRecord 
     const sendsBody = (proposed.method ?? earlier.method ?? "GET") !== "GET";
     return { url: earlier.url, method: earlier.method, headers: earlier.headers, body: sendsBody ? earlier.body : undefined };
   }
-  if (proposed.type !== "plugin" || earlier?.pluginId !== proposed.pluginId || earlier?.pluginActionId !== proposed.pluginActionId) return {};
-  return { pluginInput: earlier?.pluginInput, pluginAuth: earlier?.pluginAuth };
+  if (proposed.type !== "connector" || earlier?.connectorId !== proposed.connectorId || earlier?.connectorActionId !== proposed.connectorActionId) return {};
+  return { connectorInput: earlier?.connectorInput, connectorAuth: earlier?.connectorAuth };
 }
 
 /** Puts back what `stringifyForModel` hid or a model left out, when a model sends a step back. The first of `versions` that has the step decides. Refuses instead of guessing. */
@@ -146,6 +146,6 @@ export function restoreHiddenValues(proposed: RunbookActionRecord, stepId: strin
     const original = saved?.length === marks.length ? saved[marks.indexOf(header)]?.value : undefined;
     return { ...header, value: restore(`header "${header.key}"`, header.value, original) };
   });
-  const pluginAuth = action.pluginAuth && restore("pluginAuth", action.pluginAuth, earlier?.pluginId === action.pluginId ? earlier?.pluginAuth : undefined);
-  return { ...action, url, headers, pluginAuth };
+  const connectorAuth = action.connectorAuth && restore("connectorAuth", action.connectorAuth, earlier?.connectorId === action.connectorId ? earlier?.connectorAuth : undefined);
+  return { ...action, url, headers, connectorAuth };
 }

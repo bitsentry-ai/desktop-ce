@@ -43,7 +43,7 @@ const navigationRouteNameSchema = z.enum([
   "incidents",
   "runbooks",
   "results",
-  "integrations",
+  "connectors",
   "settings",
 ]);
 
@@ -53,7 +53,7 @@ export const DEFAULT_NAVIGATION_ROUTES: Record<NavigationRouteName, string> = {
   incidents: "/incidents",
   runbooks: "/runbooks",
   results: "/results",
-  integrations: "/integrations",
+  connectors: "/connectors",
   settings: "/settings",
 };
 
@@ -83,7 +83,7 @@ const NAVIGATION_ENTRIES: readonly NavigationEntry[] = [
   { route: navigationRouteNameSchema.enum.incidents, labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: ShieldAlert },
   { route: navigationRouteNameSchema.enum.runbooks, labelKey: "common.shortcuts.commands.goToRunbooks", key: "r", icon: BookOpen },
   { route: navigationRouteNameSchema.enum.results, labelKey: "common.shortcuts.commands.goToResults", key: "e", icon: FileText },
-  { route: navigationRouteNameSchema.enum.integrations, labelKey: "common.shortcuts.commands.goToIntegrations", key: "n", icon: Plug },
+  { route: navigationRouteNameSchema.enum.connectors, labelKey: "common.shortcuts.commands.goToConnectors", key: "n", icon: Plug },
   { route: navigationRouteNameSchema.enum.settings, labelKey: "common.shortcuts.commands.goToSettings", key: "s", icon: Settings },
 ];
 

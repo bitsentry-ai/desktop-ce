@@ -5,7 +5,7 @@ import { Check, GripVertical, Loader2, Trash2 } from "../../icons";
 import { cn } from "../../lib/utils";
 import type {
   GlobalVariable,
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookActionParameter,
   RunbookActionRecord,
   RunbookHttpHeader,
@@ -62,8 +62,8 @@ type RunbookExpandedActionCardProps = {
   onModelDropdownOpenChange: (open: boolean) => void;
   errorSourceOptions: Array<{ id: string; label: string }>;
   errorSourcesLoading: boolean;
-  pluginDescriptors: PluginDescriptor[];
-  pluginsLoading: boolean;
+  connectorDescriptors: ConnectorDescriptor[];
+  connectorsLoading: boolean;
   isMissingErrorSource: boolean;
   sourceHelpClass: string;
   sourceHelpText: string;
@@ -97,7 +97,7 @@ export type RunbookExpandedActionCardShellProps = {
   titlePlaceholder?: string;
   canSaveAction: boolean;
   typeOptions: readonly StepTypeOption[];
-  plugins: readonly PluginDescriptor[];
+  connectors: readonly ConnectorDescriptor[];
   children: ReactNode;
   collapse: () => void;
   onActionChange: (action: RunbookActionRecord) => void;
@@ -245,7 +245,7 @@ export function RunbookExpandedActionCardShell({
   titlePlaceholder,
   canSaveAction,
   typeOptions,
-  plugins,
+  connectors,
   children,
   collapse,
   onActionChange,
@@ -309,7 +309,7 @@ export function RunbookExpandedActionCardShell({
         {changingType && (
           <StepTypeChoices
             options={typeOptions}
-            plugins={plugins}
+            connectors={connectors}
             selected={action.type}
             onChoose={(type) => {
               setChangingType(false);
@@ -365,8 +365,8 @@ export function RunbookExpandedActionCard({
   onModelDropdownOpenChange,
   errorSourceOptions,
   errorSourcesLoading,
-  pluginDescriptors,
-  pluginsLoading,
+  connectorDescriptors,
+  connectorsLoading,
   isMissingErrorSource,
   sourceHelpClass,
   sourceHelpText,
@@ -400,7 +400,7 @@ export function RunbookExpandedActionCard({
       titlePlaceholder={t(titlePlaceholder)}
       canSaveAction={canSaveAction}
       typeOptions={typeOptions}
-      plugins={pluginDescriptors}
+      connectors={connectorDescriptors}
       collapse={onCollapse}
       onActionChange={onActionChange}
       onDeleteAction={onDeleteAction}
@@ -428,8 +428,8 @@ export function RunbookExpandedActionCard({
         onModelDropdownOpenChange={onModelDropdownOpenChange}
         errorSourceOptions={errorSourceOptions}
         errorSourcesLoading={errorSourcesLoading}
-        pluginDescriptors={pluginDescriptors}
-        pluginsLoading={pluginsLoading}
+        connectorDescriptors={connectorDescriptors}
+        connectorsLoading={connectorsLoading}
         isMissingErrorSource={isMissingErrorSource}
         sourceHelpClass={sourceHelpClass}
         sourceHelpText={sourceHelpText}
@@ -441,7 +441,7 @@ export function RunbookExpandedActionCard({
       />
       <RunbookActionAdvancedSections
         action={action}
-        pluginDescriptors={pluginDescriptors}
+        connectorDescriptors={connectorDescriptors}
         parameters={parameters}
         parameterErrors={parameterErrors}
         globalVariables={globalVariables}

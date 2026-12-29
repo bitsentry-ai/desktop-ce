@@ -12,7 +12,7 @@ import {
   type CustomerReportIntakeDismissInput,
   type CustomerReportIntakeField,
   type CustomerReportIntakeResult,
-} from "@bitsentry-ce/core/features/plugins";
+} from "@bitsentry-ce/core/features/connectors";
 
 /** How a host reads and answers the conversation's customer report intake: IPC on Desktop, tRPC on the Dashboard. */
 export interface CustomerReportIntakeClient {

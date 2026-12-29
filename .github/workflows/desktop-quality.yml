@@ -40,7 +40,7 @@ jobs:
       - name: Typecheck desktop sources and tests
         run: |
           pnpm run electron-trpc:build:if-needed
-          pnpm run plugin-sdk:build
+          pnpm run connector-sdk:build
           pnpm run desktop:typecheck:test
       - name: Verify isolated QA launch guards
         run: node --test scripts/qa/isolated-dev-launch.test.mjs
@@ -50,7 +50,7 @@ jobs:
         run: node --test scripts/release/nightly-scripts.test.mjs
 
   unit-tests:
-    name: Unit and plugin tests
+    name: Unit and connector tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -70,15 +70,15 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: pnpm install --frozen-lockfile --config.cpu=current
-      - name: Build plugin artifacts and SDK
-        run: pnpm run plugins:build
+      - name: Build connector artifacts and SDK
+        run: pnpm run connectors:build
       - name: Run desktop unit tests
         run: pnpm --filter @bitsentry-ce/desktop test
-      - name: Test plugin packages
-        run: pnpm run plugins:test
+      - name: Test connector packages
+        run: pnpm run connectors:test
       - name: Run core tests
         run: pnpm --filter @bitsentry-ce/core test
-      - name: Verify encrypted plugin credential migration
+      - name: Verify encrypted connector credential migration
         run: pnpm --filter @bitsentry-ce/desktop-cli test
 
   browser-tests:
@@ -102,8 +102,8 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: pnpm install --frozen-lockfile --config.cpu=current
-      - name: Build plugin SDK for browser test imports
-        run: pnpm run plugin-sdk:build
+      - name: Build connector SDK for browser test imports
+        run: pnpm run connector-sdk:build
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:

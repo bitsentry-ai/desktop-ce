@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { mapDiagnosisSourceContextFromEntry } from '../src/features/diagnosis-workflow'
 
 describe('mapDiagnosisSourceContextFromEntry', () => {
-  it('preserves plugin-synced external-source events as error events when compact payloads only carry sourceType', () => {
+  it('preserves connector-synced external-source events as error events when compact payloads only carry sourceType', () => {
     const context = mapDiagnosisSourceContextFromEntry({
       id: 42,
       ruleDescription: 'PostHog checkout failure',

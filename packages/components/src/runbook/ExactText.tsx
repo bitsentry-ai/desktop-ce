@@ -1,7 +1,7 @@
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 
-const CODE_FIELDS = new Set(["command", "url", "headers", "body", "query", "pluginInput"]);
+const CODE_FIELDS = new Set(["command", "url", "headers", "body", "query", "connectorInput"]);
 
 /** Whether the text, or the field that holds it, reads best in a fixed-width font. */
 export function isCodeText(text: string, name: string): boolean {

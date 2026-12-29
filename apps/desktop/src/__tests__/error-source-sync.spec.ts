@@ -7,50 +7,50 @@ import type {
   ErrorSource,
 } from "@bitsentry-ce/core/features/error-sources/desktop-error-sources.types";
 import {
-  DesktopPluginRuntimeService,
-  type DesktopPluginDescriptor,
-  type DesktopPluginExecutionRequest,
-  type DesktopPluginExecutionResult,
-} from "@bitsentry-ce/core/features/plugins";
-import { createDesktopNodePluginRuntimeService } from "@bitsentry-ce/core/features/plugins/node";
+  DesktopConnectorRuntimeService,
+  type DesktopConnectorDescriptor,
+  type DesktopConnectorExecutionRequest,
+  type DesktopConnectorExecutionResult,
+} from "@bitsentry-ce/core/features/connectors";
+import { createDesktopNodeConnectorRuntimeService } from "@bitsentry-ce/core/features/connectors/node";
 import path from "path";
 import { createProviderAction, makeSource } from "./helpers/errorSourceFixtures";
 
-class TestPluginRuntimeService extends DesktopPluginRuntimeService {
+class TestConnectorRuntimeService extends DesktopConnectorRuntimeService {
   readonly executeActionMock =
     vi.fn<
       (
-        input: DesktopPluginExecutionRequest,
+        input: DesktopConnectorExecutionRequest,
         options?: { signal?: AbortSignal },
-      ) => Promise<DesktopPluginExecutionResult>
+      ) => Promise<DesktopConnectorExecutionResult>
     >();
 
-  constructor(private readonly descriptors: DesktopPluginDescriptor[]) {
+  constructor(private readonly descriptors: DesktopConnectorDescriptor[]) {
     super();
   }
 
-  override listPlugins(): DesktopPluginDescriptor[] {
+  override listConnectors(): DesktopConnectorDescriptor[] {
     return this.descriptors;
   }
 
-  override getPlugin(pluginId: string): DesktopPluginDescriptor | null {
-    return this.descriptors.find((plugin) => plugin.id === pluginId) ?? null;
+  override getConnector(connectorId: string): DesktopConnectorDescriptor | null {
+    return this.descriptors.find((connector) => connector.id === connectorId) ?? null;
   }
 
   override executeAction(
-    input: DesktopPluginExecutionRequest,
+    input: DesktopConnectorExecutionRequest,
     options?: { signal?: AbortSignal },
-  ): Promise<DesktopPluginExecutionResult> {
+  ): Promise<DesktopConnectorExecutionResult> {
     return this.executeActionMock(input, options);
   }
 }
 
-function createPostHogPluginDescriptor(): DesktopPluginDescriptor {
+function createPostHogConnectorDescriptor(): DesktopConnectorDescriptor {
   return {
     id: "posthog",
     name: "PostHog",
     version: "1.0.0",
-    description: "PostHog code plugin.",
+    description: "PostHog code connector.",
     type: "data_source",
     metadata: {
       dataSource: {
@@ -87,12 +87,12 @@ function createPostHogPluginDescriptor(): DesktopPluginDescriptor {
   };
 }
 
-function createSentryPluginDescriptor(): DesktopPluginDescriptor {
+function createSentryConnectorDescriptor(): DesktopConnectorDescriptor {
   return {
     id: "sentry",
     name: "Sentry",
     version: "1.0.0",
-    description: "Sentry code plugin.",
+    description: "Sentry code connector.",
     type: "data_source",
     metadata: {
       dataSource: {
@@ -151,7 +151,7 @@ function makeIssue(input: UpsertErrorIssueInput): ErrorIssue {
   };
 }
 
-function createSync(initial: ErrorSource, runtime: DesktopPluginRuntimeService) {
+function createSync(initial: ErrorSource, runtime: DesktopConnectorRuntimeService) {
   const source = { ...initial };
   const issues: ErrorIssue[] = [];
   const eventIds: string[] = [];
@@ -187,20 +187,20 @@ describe("Sentry external source sync", () => {
     vi.restoreAllMocks();
   });
 
-  it("requires sync to run through a matching code plugin", async () => {
+  it("requires sync to run through a matching code connector", async () => {
     const source = makeSource();
     const { service, stored } = createSync(
       source,
-      new TestPluginRuntimeService([]),
+      new TestConnectorRuntimeService([]),
     );
 
     await expect(service.syncSourceById(source.id)).rejects.toThrow(
-      'Error source plugin "sentry" does not match source type sentry',
+      'Error source connector "sentry" does not match source type sentry',
     );
     expect(stored.source).toMatchObject({
       lastSyncStatus: "failed",
       lastSyncError:
-        'Error source plugin "sentry" does not match source type sentry',
+        'Error source connector "sentry" does not match source type sentry',
     });
   });
 
@@ -211,15 +211,15 @@ describe("Sentry external source sync", () => {
       return Response.json([]);
     });
 
-    const pluginDirectory = path.resolve(
+    const connectorDirectory = path.resolve(
       process.cwd(),
-      "../../packages/plugins",
+      "../../packages/connectors",
     );
-    const pluginRuntime = createDesktopNodePluginRuntimeService([
-      pluginDirectory,
+    const connectorRuntime = createDesktopNodeConnectorRuntimeService([
+      connectorDirectory,
     ]);
-    await pluginRuntime.executeAction({
-      pluginId: "sentry",
+    await connectorRuntime.executeAction({
+      connectorId: "sentry",
       actionId: "list_issues",
       auth: {
         accessToken: "token",
@@ -239,7 +239,7 @@ describe("Sentry external source sync", () => {
     expect(requestedUrls[0]).toContain("project=4504367120777216");
   });
 
-  it("syncs sources through matching code plugin actions", async () => {
+  it("syncs sources through matching code connector actions", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
 
@@ -250,7 +250,7 @@ describe("Sentry external source sync", () => {
       accessTokenRef: "stale-token",
       refreshTokenRef: "stored-refresh-token",
       expiresAt: "2026-06-01T08:59:00.000Z",
-      additionalMetadata: { pluginId: "posthog" },
+      additionalMetadata: { connectorId: "posthog" },
       configuration: {
         orgSlug: "jagad",
         projectIds: ["4504367120777216"],
@@ -260,8 +260,8 @@ describe("Sentry external source sync", () => {
       },
       lastSyncAt: "2026-06-01T08:30:00.000Z",
     });
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockImplementation((request) => {
       if (request.actionId === "refresh_token") {
@@ -269,7 +269,7 @@ describe("Sentry external source sync", () => {
           return Promise.reject(new Error("Unknown refresh token"));
         }
         return Promise.resolve({
-          pluginId: "posthog",
+          connectorId: "posthog",
           actionId: "refresh_token",
           ok: true,
           status: 200,
@@ -286,7 +286,7 @@ describe("Sentry external source sync", () => {
         return Promise.reject(new Error("Expired access token"));
       }
       return Promise.resolve({
-        pluginId: "posthog",
+        connectorId: "posthog",
         actionId: "list_issues",
         ok: true,
         status: 200,
@@ -315,7 +315,7 @@ describe("Sentry external source sync", () => {
     });
   });
 
-  it("preserves plugin issue first-seen timestamps separately from last-seen timestamps", async () => {
+  it("preserves connector issue first-seen timestamps separately from last-seen timestamps", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
 
@@ -323,14 +323,14 @@ describe("Sentry external source sync", () => {
       id: "source-posthog",
       sourceType: "posthog",
       name: "Production PostHog",
-      additionalMetadata: { pluginId: "posthog" },
+      additionalMetadata: { connectorId: "posthog" },
       lastSyncAt: "2026-06-01T08:30:00.000Z",
     });
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     runtime.executeActionMock.mockResolvedValue({
-      pluginId: "posthog",
+      connectorId: "posthog",
       actionId: "list_issues",
       ok: true,
       status: 200,
@@ -362,7 +362,7 @@ describe("Sentry external source sync", () => {
     ]);
   });
 
-  it("continues plugin issue pagination across empty pages with cursors", async () => {
+  it("continues connector issue pagination across empty pages with cursors", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
 
@@ -370,11 +370,11 @@ describe("Sentry external source sync", () => {
       id: "source-posthog",
       sourceType: "posthog",
       name: "Production PostHog",
-      additionalMetadata: { pluginId: "posthog" },
+      additionalMetadata: { connectorId: "posthog" },
       lastSyncAt: "2026-06-01T08:30:00.000Z",
     });
-    const runtime = new TestPluginRuntimeService([
-      createPostHogPluginDescriptor(),
+    const runtime = new TestConnectorRuntimeService([
+      createPostHogConnectorDescriptor(),
     ]);
     const filteredPage = {
       issues: [],
@@ -393,7 +393,7 @@ describe("Sentry external source sync", () => {
       hasMore: false,
     };
     runtime.executeActionMock.mockImplementation(async (request) => ({
-      pluginId: "posthog",
+      connectorId: "posthog",
       actionId: "list_issues",
       ok: true,
       status: 200,
@@ -410,8 +410,8 @@ describe("Sentry external source sync", () => {
     ]);
   });
 
-  const issuePage = (hasMore: boolean): DesktopPluginExecutionResult => ({
-    pluginId: "posthog",
+  const issuePage = (hasMore: boolean): DesktopConnectorExecutionResult => ({
+    connectorId: "posthog",
     actionId: "list_issues",
     ok: true,
     status: 200,
@@ -422,16 +422,16 @@ describe("Sentry external source sync", () => {
       ...(hasMore ? { nextCursor: "next-page" } : {}),
     },
   });
-  const failedPage = (actionId: string, summary: string, data: JsonObject): DesktopPluginExecutionResult => ({
-    pluginId: "posthog",
+  const failedPage = (actionId: string, summary: string, data: JsonObject): DesktopConnectorExecutionResult => ({
+    connectorId: "posthog",
     actionId,
     ok: false,
     status: 500,
     summary,
     data: { ...data, hasMore: false },
   });
-  const eventPage = (): DesktopPluginExecutionResult => ({
-    pluginId: "posthog",
+  const eventPage = (): DesktopConnectorExecutionResult => ({
+    connectorId: "posthog",
     actionId: "list_issue_events",
     ok: true,
     status: 200,
@@ -442,8 +442,8 @@ describe("Sentry external source sync", () => {
       nextCursor: "next-event-page",
     },
   });
-  const issuesThenEvents = (events: () => DesktopPluginExecutionResult) =>
-    (request: DesktopPluginExecutionRequest) =>
+  const issuesThenEvents = (events: () => DesktopConnectorExecutionResult) =>
+    (request: DesktopConnectorExecutionRequest) =>
       request.actionId === "list_issues" ? issuePage(false) : events();
 
   it.each([
@@ -452,30 +452,30 @@ describe("Sentry external source sync", () => {
       withEvents: false,
       respond: () => failedPage("list_issues", "PostHog provider returned HTTP 500.", { issues: [] }),
       thrown: "PostHog provider returned HTTP 500.",
-      lastSyncError: 'Plugin "posthog" failed to list issues for source sync: PostHog provider returned HTTP 500.',
+      lastSyncError: 'Connector "posthog" failed to list issues for source sync: PostHog provider returned HTTP 500.',
     },
     {
       failure: "the issue page cap",
       withEvents: false,
       respond: () => issuePage(true),
-      thrown: "Plugin sync reached the 10 page limit before all issues were fetched.",
-      lastSyncError: "Plugin sync reached the 10 page limit before all issues were fetched.",
+      thrown: "Connector sync reached the 10 page limit before all issues were fetched.",
+      lastSyncError: "Connector sync reached the 10 page limit before all issues were fetched.",
     },
     {
       failure: "the event page cap",
       withEvents: true,
       respond: issuesThenEvents(eventPage),
-      thrown: "Plugin sync reached the 10 event page limit before all events were fetched.",
-      lastSyncError: "Plugin sync reached the 10 event page limit before all events were fetched.",
+      thrown: "Connector sync reached the 10 event page limit before all events were fetched.",
+      lastSyncError: "Connector sync reached the 10 event page limit before all events were fetched.",
     },
     {
       failure: "an event page with ok false",
       withEvents: true,
       respond: issuesThenEvents(() => failedPage("list_issue_events", "PostHog event API returned HTTP 500.", { events: [] })),
       thrown: "PostHog event API returned HTTP 500.",
-      lastSyncError: 'Plugin "posthog" failed to list issue events for source sync: PostHog event API returned HTTP 500.',
+      lastSyncError: 'Connector "posthog" failed to list issue events for source sync: PostHog event API returned HTTP 500.',
     },
-  ])("fails a plugin sync on $failure without advancing the watermark", async ({ withEvents, respond, thrown, lastSyncError }) => {
+  ])("fails a connector sync on $failure without advancing the watermark", async ({ withEvents, respond, thrown, lastSyncError }) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
 
@@ -483,10 +483,10 @@ describe("Sentry external source sync", () => {
       id: "source-posthog",
       sourceType: "posthog",
       name: "Production PostHog",
-      additionalMetadata: { pluginId: "posthog" },
+      additionalMetadata: { connectorId: "posthog" },
       lastSyncAt: "2026-06-01T08:30:00.000Z",
     });
-    const descriptor = createPostHogPluginDescriptor();
+    const descriptor = createPostHogConnectorDescriptor();
     let testDescriptor = descriptor;
     if (withEvents) {
       testDescriptor = {
@@ -494,7 +494,7 @@ describe("Sentry external source sync", () => {
         actions: [...descriptor.actions, createProviderAction("list_issue_events")],
       };
     }
-    const runtime = new TestPluginRuntimeService([testDescriptor]);
+    const runtime = new TestConnectorRuntimeService([testDescriptor]);
     runtime.executeActionMock.mockImplementation(async (request) => respond(request));
     const { service, stored } = createSync(source, runtime);
 
@@ -507,23 +507,23 @@ describe("Sentry external source sync", () => {
   });
 });
 
-describe("plugin issue event sync fan-out", () => {
-  function readIssueId(request: DesktopPluginExecutionRequest): string {
+describe("connector issue event sync fan-out", () => {
+  function readIssueId(request: DesktopConnectorExecutionRequest): string {
     const issueId = request.input?.issueId;
     return typeof issueId === "string" ? issueId : "";
   }
 
-  function listedEventsDescriptor(): DesktopPluginDescriptor {
-    const descriptor = createSentryPluginDescriptor();
+  function listedEventsDescriptor(): DesktopConnectorDescriptor {
+    const descriptor = createSentryConnectorDescriptor();
     return {
       ...descriptor,
       actions: [...descriptor.actions, createProviderAction("list_issue_events")],
     };
   }
 
-  function issuesResult(count: number): DesktopPluginExecutionResult {
+  function issuesResult(count: number): DesktopConnectorExecutionResult {
     return {
-      pluginId: "sentry",
+      connectorId: "sentry",
       actionId: "list_issues",
       ok: true,
       status: 200,
@@ -540,9 +540,9 @@ describe("plugin issue event sync fan-out", () => {
     };
   }
 
-  function eventsResult(issueId: string): DesktopPluginExecutionResult {
+  function eventsResult(issueId: string): DesktopConnectorExecutionResult {
     return {
-      pluginId: "sentry",
+      connectorId: "sentry",
       actionId: "list_issue_events",
       ok: true,
       status: 200,
@@ -552,7 +552,7 @@ describe("plugin issue event sync fan-out", () => {
   }
 
   it("stores every event of every issue", async () => {
-    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    const runtime = new TestConnectorRuntimeService([listedEventsDescriptor()]);
     runtime.executeActionMock.mockImplementation(async (input) =>
       input.actionId === "list_issues" ? issuesResult(20) : eventsResult(readIssueId(input)),
     );
@@ -564,7 +564,7 @@ describe("plugin issue event sync fan-out", () => {
   });
 
   it("stores events once for an issue that pagination returns twice", async () => {
-    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    const runtime = new TestConnectorRuntimeService([listedEventsDescriptor()]);
     runtime.executeActionMock.mockImplementation(async (input) => {
       if (input.actionId !== "list_issues") return eventsResult(readIssueId(input));
       const result = issuesResult(2);
@@ -578,7 +578,7 @@ describe("plugin issue event sync fan-out", () => {
   });
 
   it("fails and keeps the watermark after one issue fails", async () => {
-    const runtime = new TestPluginRuntimeService([listedEventsDescriptor()]);
+    const runtime = new TestConnectorRuntimeService([listedEventsDescriptor()]);
     runtime.executeActionMock.mockImplementation(async (input, options) => {
       if (input.actionId === "list_issues") return issuesResult(20);
       if (readIssueId(input) === "issue-2") throw new Error("upstream returned 429");

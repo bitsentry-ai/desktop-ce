@@ -19,7 +19,7 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import DashboardLayout from "../layout/DashboardLayout";
 import { AppearanceSettingsSection } from "../settings/AppearanceSettingsSection";
 import { CodingAgentProvidersSection, type ProviderId as CodingAgentId } from "../settings/CodingAgentProvidersSection";
-import { PluginsSettingsSection } from "../settings/PluginsSettingsSection";
+import { ConnectorsSettingsSection } from "../settings/ConnectorsSettingsSection";
 import { GlobalVariablesSettingsSection } from "../settings/GlobalVariablesSettingsSection";
 import { TelemetrySection } from "../settings/TelemetrySection";
 import { UpdateSettingsSection } from "../settings/UpdateSettingsSection";
@@ -51,7 +51,7 @@ type SettingsSectionMeta = { id: string; labelKey: string; icon: LucideIcon };
 
 const LEADING_SECTIONS: readonly SettingsSectionMeta[] = [
   { id: "appearance", labelKey: "navigation.navbar.appearance", icon: Palette },
-  { id: "plugins", labelKey: "navigation.navbar.plugins", icon: Puzzle },
+  { id: "connectors", labelKey: "navigation.navbar.installedConnectors", icon: Puzzle },
   { id: "global-variables", labelKey: "navigation.navbar.globalVariables", icon: Braces },
   { id: "coding-agents", labelKey: "navigation.navbar.codingAgents", icon: SquareTerminal },
   { id: "shortcuts", labelKey: "common.shortcuts.title", icon: Keyboard },
@@ -210,7 +210,7 @@ export function DesktopAppSettingsScaffold({
         />
       </section>,
     ],
-    ["plugins", <PluginsSettingsSection id="plugins" />],
+    ["connectors", <ConnectorsSettingsSection id="connectors" />],
     ["global-variables", <GlobalVariablesSettingsSection id="global-variables" pageTitle />],
     [
       "coding-agents",

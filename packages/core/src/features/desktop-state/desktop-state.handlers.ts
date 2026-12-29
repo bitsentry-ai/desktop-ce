@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { customerReportDisplayText } from '../plugins/customer-reports'
+import { customerReportDisplayText } from '../connectors/customer-reports'
 import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
 import { isJsonInputObject } from '../../shared/json'
@@ -111,7 +111,7 @@ export type IncidentChatMessage = JsonInputObject & { kind: 'user' | 'agent' }
 
 interface RunbookActionRecord {
   id: string
-  type: 'shell' | 'llm' | 'http' | 'external_source' | 'plugin'
+  type: 'shell' | 'llm' | 'http' | 'external_source' | 'connector'
   title: string
   command?: string
   prompt?: string
@@ -123,10 +123,10 @@ interface RunbookActionRecord {
   body?: string
   query?: string
   sourceId?: string
-  pluginId?: string
-  pluginActionId?: string
-  pluginInput?: string
-  pluginAuth?: string
+  connectorId?: string
+  connectorActionId?: string
+  connectorInput?: string
+  connectorAuth?: string
   logFilter?: LogFilterConfig
   parameters?: Array<{
     id: string
@@ -468,11 +468,11 @@ function normalizeRunbookAction(raw: unknown): RunbookActionRecord | null {
     logFilter: normalizeRunbookLogFilter(item.logFilter),
     parameters: normalizeRunbookParameters(item.parameters),
   }
-  if (type === 'plugin') {
-    action.pluginId = asOptionalString(item.pluginId)
-    action.pluginActionId = asOptionalString(item.pluginActionId)
-    action.pluginInput = asOptionalString(item.pluginInput)
-    action.pluginAuth = asOptionalString(item.pluginAuth)
+  if (type === 'connector') {
+    action.connectorId = asOptionalString(item.connectorId)
+    action.connectorActionId = asOptionalString(item.connectorActionId)
+    action.connectorInput = asOptionalString(item.connectorInput)
+    action.connectorAuth = asOptionalString(item.connectorAuth)
   }
 
   return action
@@ -700,14 +700,14 @@ function addRunbookAction(
   if (runbookId.length === 0) return
 
   const list = actionsByRunbookId.get(runbookId) ?? []
-  const isPlugin = normalizeRunbookActionType(action.type) === 'plugin'
+  const isConnector = normalizeRunbookActionType(action.type) === 'connector'
   const runbookAction = normalizeRunbookAction({
     ...action,
     headers: safeJsonParse(action.headersJson, []),
     logFilter: action.logFilterJson,
     parameters: safeJsonParse(action.parametersJson, []),
-    ...(isPlugin && {
-      pluginId: action.sourceId, pluginActionId: action.query, pluginInput: action.body, pluginAuth: action.url,
+    ...(isConnector && {
+      connectorId: action.sourceId, connectorActionId: action.query, connectorInput: action.body, connectorAuth: action.url,
       sourceId: undefined, query: undefined, body: undefined, url: undefined,
     }),
   })
@@ -936,7 +936,7 @@ class DesktopStateStore {
       ...runbook,
       actions: await Promise.all(runbook.actions.map(async (action) => ({
         ...action,
-        pluginAuth: await sealLogin(this.db.secretVault, action.pluginAuth),
+        connectorAuth: await sealLogin(this.db.secretVault, action.connectorAuth),
       }))),
     }
   }
