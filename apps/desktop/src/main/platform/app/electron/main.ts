@@ -65,6 +65,8 @@ import {
   createDesktopAgentHandlers as createAgentHandlers,
   createDesktopAgentService,
 } from '@bitsentry-ce/coding-agents/agent.handlers'
+import { createDesktopMcpHandlers } from '@bitsentry-ce/coding-agents/createDesktopMcpHandlers'
+import { ExternalMcpGatewayService } from '@bitsentry-ce/coding-agents/mcp'
 import { createDesktopAgentLlmAdapter } from '@bitsentry-ce/coding-agents/agent-llm-adapter.service'
 import {
   registerCodingAgentsHandlers,
@@ -98,6 +100,8 @@ import {
 import { getAutoUpdaterEnablement } from '@bitsentry-ce/core/features/updater/desktop-updater-policy'
 import { startAutoUpdater } from '@bitsentry-ce/desktop-cli/runtime/desktop-updater'
 import { LocalConnectorCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/connector-credentials-store'
+import { LocalMcpCredentialsStore } from '@bitsentry-ce/desktop-cli/runtime/mcp-credentials-store'
+import { SqliteMcpServerRepository } from '@bitsentry-ce/desktop-cli/runtime/sqlite-mcp-server-repository'
 import { getRuntimeUserDataPath } from '@bitsentry-ce/desktop-cli/runtime/runtime-paths'
 import { ErrorSourceCredentialsStore, migrateLegacySqliteErrorSourceCredentials } from './error-source-credentials-store'
 import { LocalRunbookExecutionHost } from '@bitsentry-ce/desktop-cli/runtime/local-runbook-execution-host'
@@ -110,6 +114,7 @@ type LocalAiProviderService = InstanceType<typeof CodingAgentsProviderService>
 let services: DesktopServices | null = null
 let agentRuntime: ReturnType<typeof createDesktopAgentService> | null = null
 let runbookExecutionService: RunbookExecutionService | null = null
+let mcpGateway: ExternalMcpGatewayService | null = null
 let localRunbookExecutionHost: LocalRunbookExecutionHost | null = null
 let localAiProvider: LocalAiProviderService | null = null
 let agentUsage: DesktopAgentUsage | null = null
@@ -340,6 +345,11 @@ async function destroyRunbookExecution(): Promise<void> {
   runbookExecutionService = null
 }
 
+async function destroyMcpGateway(): Promise<void> {
+  await mcpGateway?.destroy()
+  mcpGateway = null
+}
+
 const createWindow = async () => {
   await createDesktopMainWindow({
     browserWindow: DesktopBrowserWindow,
@@ -418,6 +428,7 @@ const createWindow = async () => {
         try {
           await agentRuntime?.destroy()
           await destroyRunbookExecution()
+          await destroyMcpGateway()
           await destroyCodingAgents()
           await stopDesktopErrorSourcesSyncScheduler()
         } catch (error) {
@@ -443,6 +454,7 @@ const shutdownCoordinator = new DesktopShutdownCoordinator({
   destroyCodingAgents,
   closeSentry,
   destroyRunbookExecution,
+  destroyMcpGateway,
   stopErrorSourceSync: stopDesktopErrorSourcesSyncScheduler,
   closeDatabase,
   onShutdownError: (step, error) => {
@@ -527,6 +539,14 @@ app
         log.warn('[main] Failed to migrate legacy error-source tokens into encrypted storage:', error)
       }
       const connectorCredentialsStore = new LocalConnectorCredentialsStore(userDataPath)
+      const mcpCredentialsStore = new LocalMcpCredentialsStore(connectorCredentialsStore)
+      const mcpServerRepository = new SqliteMcpServerRepository(db, mcpCredentialsStore)
+      mcpGateway = new ExternalMcpGatewayService({
+        repository: mcpServerRepository,
+        oauthTokenStore: mcpCredentialsStore,
+        cacheDir: path.join(userDataPath, 'mcp-cache'),
+        openExternalUrl: (url) => shell.openExternal(url),
+      })
       const connectorRuntime = createDesktopNodeConnectorRuntimeService(
         [path.join(userDataPath, 'connectors')],
         connectorCredentialsStore,
@@ -543,6 +563,12 @@ app
       )
       dispatcher.registerAll(
         createDesktopConnectorHandlers(connectorRuntime, connectorCredentialsStore),
+      )
+      dispatcher.registerAll(
+        createDesktopMcpHandlers({
+          repository: mcpServerRepository,
+          gateway: mcpGateway,
+        }),
       )
       dispatcher.registerAll(createDesktopSettingsHandlers(desktopServices.settingsUseCases))
       const agentLlmAdapter = createDesktopAgentLlmAdapter(db)
@@ -581,6 +607,7 @@ app
         undefined,
         localAiProvider,
         connectorRuntime,
+        mcpGateway,
       )
       const runbookGateway = createDesktopRunbookGateway({
         store: runbookStore,
@@ -646,6 +673,7 @@ app
           loadIncidentMessages: (incidentThreadId) => loadIncidentThreadMessages(db, incidentThreadId),
           saveIncidentMessages: (incidentThreadId, messages, changedIndexes) => saveIncidentThreadMessages(db, incidentThreadId, messages, changedIndexes),
           queueStore: new SqliteAgentQueueStore(db),
+          mcpGateway,
           windowGetter: () => desktopShell.mainWindow,
         },
         { AgentRuntimeService },
@@ -668,6 +696,7 @@ app
         'agent:requestRunbookAuthoringRevision',
         'agent:restoreRunbookAuthoringProposal',
         'agent:decideRunbookRun',
+        'agent:decideMcpToolCall',
         'runbooks:execute',
         'runbooks:getExecution',
         'runbooks:cancelExecution',
@@ -802,6 +831,8 @@ app
       )
 
       ipcMain.handle('bitsentry:database:reset', async () => {
+        await mcpGateway?.reset()
+        await mcpCredentialsStore.clearAll()
         await resetDatabase()
         return { ok: true }
       })

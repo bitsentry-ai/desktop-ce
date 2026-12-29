@@ -11,6 +11,7 @@ import {
 import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
 import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import type { AgentQueuePersistence } from '@bitsentry-ce/core/features/agent-runtime'
+import type { ExternalMcpGatewayPort } from '@bitsentry-ce/core/features/mcp'
 
 export type DesktopAgentRuntimeBindings = {
   AgentRuntimeService: new (
@@ -24,6 +25,7 @@ export type DesktopAgentRuntimeBindings = {
     loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader,
     saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
     queueStore?: AgentQueuePersistence,
+    mcpGateway?: ExternalMcpGatewayPort,
   ) => SharedAgentRuntimeService
 }
 
@@ -43,6 +45,7 @@ export function createDesktopAgentRuntimeBindings(
         loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader,
         saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
         queueStore?: AgentQueuePersistence,
+        mcpGateway?: ExternalMcpGatewayPort,
       ) {
         super(
           windowGetter,
@@ -56,6 +59,7 @@ export function createDesktopAgentRuntimeBindings(
           loadIncidentMessages,
           saveIncidentMessages,
           queueStore,
+          mcpGateway,
         )
       }
     },

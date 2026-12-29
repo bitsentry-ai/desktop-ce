@@ -22,7 +22,7 @@ import { eraseFreePages, sealStoredRunbookSecrets } from './sealStoredRunbookSec
 
 let db: DbClient | null = null
 // A database at this version skips runMigrations entirely, so every schema change must bump it.
-const DATABASE_SCHEMA_VERSION = 25
+const DATABASE_SCHEMA_VERSION = 26
 const SOURCE_SECRETS_ERASED_KEY = 'error-source-secrets-erased'
 const DATABASE_LOCK_WAIT_MS = 30_000
 const DATABASE_LOCK_RETRY_DELAY_MS = 100
@@ -765,6 +765,35 @@ async function sealRunbookSecrets(client: DbClient, vault: RunbookSecretVault): 
   }
 }
 
+async function migrateMcpServersSchema(): Promise<void> {
+  await getDb().$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "McpServer" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "name" TEXT NOT NULL,
+      "transportType" TEXT NOT NULL CHECK ("transportType" IN ('stdio', 'http', 'sse')),
+      "enabled" INTEGER NOT NULL DEFAULT 1 CHECK ("enabled" IN (0, 1)),
+      "eager" INTEGER NOT NULL DEFAULT 0 CHECK ("eager" IN (0, 1)),
+      "configJson" TEXT NOT NULL,
+      "toolPolicyJson" TEXT NOT NULL,
+      "trustReadOnlyHints" INTEGER NOT NULL DEFAULT 0 CHECK ("trustReadOnlyHints" IN (0, 1)),
+      "timeoutMs" INTEGER NOT NULL DEFAULT 60000 CHECK ("timeoutMs" >= 1000 AND "timeoutMs" <= 600000),
+      "revision" INTEGER NOT NULL DEFAULT 1 CHECK ("revision" >= 1),
+      "lastStatus" TEXT,
+      "lastError" TEXT,
+      "lastToolCount" INTEGER NOT NULL DEFAULT 0,
+      "lastSyncedAt" TEXT,
+      "createdAt" TEXT NOT NULL,
+      "updatedAt" TEXT NOT NULL
+    )
+  `)
+  await getDb().$executeRawUnsafe(`
+    CREATE UNIQUE INDEX IF NOT EXISTS "McpServer_name_key" ON "McpServer"("name")
+  `)
+  await getDb().$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "McpServer_enabled_idx" ON "McpServer"("enabled")
+  `)
+}
+
 async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promise<void> {
   await ensureMigrationLedger()
   const appliedVersions = await getAppliedMigrationVersions()
@@ -804,11 +833,13 @@ async function runMigrations(client: DbClient, vault: RunbookSecretVault): Promi
       await purgeFailedRunbookAuthoringAttempts()
       await markMigrationApplied(21, 'purge_failed_authoring_attempts')
     }
+    await migrateMcpServersSchema()
     if (!appliedVersions.has(23)) await sealRunbookSecrets(client, vault)
     // Without 23 the next start must run this again to seal the secrets.
     if ((await getAppliedMigrationVersions()).has(23)) {
       await markMigrationApplied(24, 'repair_setting_columns')
       await markMigrationApplied(25, 'connector_names')
+      await markMigrationApplied(26, 'mcp_servers_registry')
     }
     await getDb().$executeRawUnsafe(`PRAGMA user_version = ${String(DATABASE_SCHEMA_VERSION)}`)
 

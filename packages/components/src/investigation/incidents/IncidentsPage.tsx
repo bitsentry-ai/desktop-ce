@@ -79,7 +79,8 @@ import {
   saveProviderLock,
 } from "./incidentStorage";
 import { IncidentComposer } from "./IncidentComposer";
-import { RunbookRunApproval } from "./RunbookRunApproval";
+import { hasRunbookRunApproval, RunbookRunApproval } from "./RunbookRunApproval";
+import { hasMcpToolApproval, McpToolApproval } from "./McpToolApproval";
 import { ComposerBlockedNotice } from "../../chat/ComposerBlockedNotice";
 import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { stopThread, TurnStopContext, useIsStopping } from "../../chat/turnStop";
@@ -165,6 +166,54 @@ function IncidentCreatedAgo({ createdAt }: { createdAt: string }) {
   const { t } = useTranslation();
   const now = useNow();
   return shortRelativeTime(createdAt, t, now);
+}
+
+function waitsForApproval({
+  state,
+  isArchivedIncident,
+  message,
+  agent,
+}: {
+  state: AgentSessionState;
+  isArchivedIncident: boolean;
+  message: ChatMessage | undefined;
+  agent: ReturnType<typeof useAgentService>;
+}): boolean {
+  if (state === "RUNNING" || isArchivedIncident) return false;
+  return hasRunbookRunApproval(message) || (agent.decideMcpToolCall !== undefined && hasMcpToolApproval(message));
+}
+
+function IncidentPendingApprovals({
+  activeIncident,
+  isArchivedIncident,
+  message,
+  onApprovalDecided,
+  agent,
+}: {
+  activeIncident: { state: string } | null;
+  isArchivedIncident: boolean;
+  message: ChatMessage | undefined;
+  onApprovalDecided: (text: string) => void;
+  agent: ReturnType<typeof useAgentService>;
+}) {
+  if (activeIncident === null || activeIncident.state === "RUNNING" || isArchivedIncident) {
+    return null;
+  }
+  const decideMcpToolCall = agent.decideMcpToolCall;
+  const mcpKey = message?.id === undefined ? "mcp" : `mcp:${message.id}`;
+  return (
+    <>
+      <RunbookRunApproval key={message?.id} message={message} onDecided={onApprovalDecided} />
+      {decideMcpToolCall !== undefined && (
+        <McpToolApproval
+          key={mcpKey}
+          message={message}
+          onDecide={(decision) => decideMcpToolCall(decision)}
+          onDecided={onApprovalDecided}
+        />
+      )}
+    </>
+  );
 }
 
 export default function IncidentsPage({
@@ -872,6 +921,7 @@ export default function IncidentsPage({
   // ── Chat view ─────────────────────────────────────────────────────────────
   const messagesTopSpacerClass = isArchivedIncident ? "h-28" : "h-6";
   const lastMessage: ChatMessage | undefined = rawMessages[rawMessages.length - 1];
+  const needsApproval = waitsForApproval({ state: incidentState, isArchivedIncident, message: lastMessage, agent });
   const showScrollIndicator =
     scrolledUpIncidentId !== null && scrolledUpIncidentId === activeId && rawMessages.length > 0;
 
@@ -899,7 +949,7 @@ export default function IncidentsPage({
                 <div className="flex items-center" title={t("common.incidentDetail.incidentStatus")}>
                   <div data-tour="incidents-status">
                     <ResponseStalledBadge messages={rawMessages}>
-                      <StatusPill state={incidentState} interrupted={isLastAgentTurnInterrupted(rawMessages)} scoped />
+                      <StatusPill state={incidentState} interrupted={isLastAgentTurnInterrupted(rawMessages)} scoped needsInput={needsApproval} />
                     </ResponseStalledBadge>
                   </div>
                 </div>
@@ -986,13 +1036,13 @@ export default function IncidentsPage({
               )}
             </div>
 
-            {activeIncident !== null && activeIncident.state !== "RUNNING" && !isArchivedIncident && (
-              <RunbookRunApproval
-                key={lastMessage?.id}
-                message={lastMessage}
-                onDecided={(text) => { void handleSend({ accessLevel: selectedAccessLevel }, text); }}
-              />
-            )}
+            <IncidentPendingApprovals
+              activeIncident={activeIncident}
+              isArchivedIncident={isArchivedIncident}
+              message={lastMessage}
+              onApprovalDecided={(text) => { void handleSend({ accessLevel: selectedAccessLevel }, text); }}
+              agent={agent}
+            />
 
             {/* Composer */}
             {activeIncident !== null && (

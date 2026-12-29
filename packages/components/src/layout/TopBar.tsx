@@ -6,6 +6,9 @@ const isDesktop = desktopApi !== undefined;
 const reserveOverlayInset =
   desktopPlatform === "win32" || desktopPlatform === "linux";
 
+/** The distance from the window's top edge to just below the page header (52px) and the bar above it, if any (48px). */
+export const BELOW_PAGE_HEADER_PX = reserveOverlayInset ? 108 : 60;
+
 /**
  * Window chrome above the page content. The browser needs none. On macOS the
  * traffic lights sit over the sidebar, so the page header itself is the drag

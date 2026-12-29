@@ -47,7 +47,7 @@
     "packages/core": {
       "entry": [
         "src/features/agent-runtime/shared/{effect-orchestration,local-process}.ts",
-        "src/features/agent-runtime/{customer-report-intake-tool,execution-consent,host-tools,connector-tools}.ts",
+        "src/features/agent-runtime/{customer-report-intake-tool,execution-consent,host-tools,connector-tools,mcp-host-tools}.ts",
         "src/features/agent-usage/index.ts",
         "src/features/analytics/index.ts",
         "src/features/chat/citations.ts",
@@ -63,6 +63,7 @@
         "src/features/error-sources/{desktop-error-sources.handlers,desktop-error-sources.types,desktop-external-source-runbook-query-service,desktop-oauth-callback,desktop-oauth-manager,desktop-sqlite-error-sources.adapter,error-sources.schemas,external-source-query.schemas,index,posthog-base-url,posthog-hogql,posthog-query-format,sentry-query-format}.ts",
         "src/features/llm/modelCatalog.ts",
         "src/features/connectors/{desktop-connector-registry,desktop-connector-runtime.node,index,node}.ts",
+        "src/features/mcp/{index,mcp-http-client}.ts",
         "src/features/runbooks/shared/index.ts",
         "src/features/runbooks/{authoring,desktop-dialog.handlers,desktop-runbook-artifact-file-yaml,desktop-runbook-execution.service,desktop-runbook-handler-yaml-bindings,desktop-runbook-pro.types,desktop-runbook-result.store,desktop-runbook.store,desktop-runbook.types,desktop-trusted-runbook-paths,index}.ts",
         "src/features/settings/index.ts",
@@ -151,7 +152,7 @@
     },
     "packages/coding-agents": {
       "entry": [
-        "src/{agent-llm-adapter.service,agent-runtime.service,agent.handlers,coding-agents.handlers,index}.ts"
+        "src/{agent-llm-adapter.service,agent-runtime.service,agent.handlers,coding-agents.handlers,index,mcp/index}.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx}",

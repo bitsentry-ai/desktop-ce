@@ -3,11 +3,10 @@ import {
   executeCodex as executeCodexEngine,
   normalizeCodexExecutionError,
 } from '@bitsentry-ce/agent-providers/codex'
-import { getHostTools } from '@bitsentry-ce/core/features/agent-runtime'
 import type { AccessLevel, ProviderDebugRecorder } from '@bitsentry-ce/agent-providers'
 import { HOST_MCP_SERVER_NAME, type HostMcpEndpoint } from './host-mcp-server.service.js'
 import { codingAgentsLogger as log } from './logger.js'
-import { buildRunbookOnlyScope } from './runbook-only-scope.js'
+import { buildRunbookOnlyScope, hostToolNamesOf } from './runbook-only-scope.js'
 import type { JsonObject } from './json.types.js'
 import type { LocalAiExecutionResult, LocalAiStreamDelta } from './types.js'
 
@@ -31,10 +30,13 @@ export interface CodexExecutionOptions {
   systemPrompt?: string
 }
 
-export function isBitsentryMcpToolItem(item: JsonObject | undefined): boolean {
+export function isBitsentryMcpToolItem(
+  item: JsonObject | undefined,
+  allowedToolNames: readonly string[],
+): boolean {
   if (item?.type !== 'mcpToolCall') return false
   if (item.server !== HOST_MCP_SERVER_NAME) return false
-  return getHostTools().some((hostTool) => hostTool.name === item.tool)
+  return typeof item.tool === 'string' && allowedToolNames.includes(item.tool)
 }
 
 function buildIsolatedBaseInstructions(
@@ -51,12 +53,13 @@ export async function executeCodex(
   options: CodexExecutionOptions,
 ): Promise<LocalAiExecutionResult> {
   const mcpEndpoint = options.mcpEndpoint
+  const toolNames = hostToolNamesOf(mcpEndpoint)
   const isolatedBaseInstructions = buildIsolatedBaseInstructions(options.systemPrompt, mcpEndpoint)
 
   if (mcpEndpoint !== undefined) {
     log.info('[codex-provider] configured host tools', {
       agentSessionId: mcpEndpoint.agentSessionId,
-      toolNames: getHostTools().map((hostTool) => hostTool.name),
+      toolNames,
     })
   }
 
@@ -71,7 +74,7 @@ export async function executeCodex(
     codexArgs: options.codexArgs,
     mcpEndpoint,
     hostMcpServerName: HOST_MCP_SERVER_NAME,
-    isAllowedHostMcpToolItem: isBitsentryMcpToolItem,
+    isAllowedHostMcpToolItem: (item) => isBitsentryMcpToolItem(item, toolNames),
     isolatedBaseInstructions,
     systemPrompt: options.systemPrompt,
     onDelta: options.onDelta,

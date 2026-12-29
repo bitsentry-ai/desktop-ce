@@ -284,6 +284,8 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
     decideRunbookRun: async (input: { approvalId: string; approved: boolean }): Promise<void> => {
       await bridge.invoke('agent:decideRunbookRun', input)
     },
+    decideMcpToolCall: async (input: { approvalId: string; approved: boolean }): Promise<{ output?: string; error?: string } | undefined> =>
+      bridge.invoke<{ output?: string; error?: string } | undefined>('agent:decideMcpToolCall', input),
     onEvent: (
       callback: (event:
         | {

@@ -1,1 +1,7 @@
-{}
+{
+  "settings.mcpServers.form.trustHintsWarning": "Only enable this for servers you fully trust. A mislabelled or malicious server could run write operations without approval.",
+  "settings.mcpServers.oauthDescription": "Authorise this MCP server in your browser, then paste the callback URL if the app does not receive it automatically.",
+  "settings.mcpServers.oauthUnsafeUrl": "The authorisation URL was blocked because it is not HTTPS or a loopback address.",
+  "settings.mcpServers.toolsLoadFailed": "Could not load tool catalogue.",
+  "settings.mcpServers.toolsSummary": "Tool catalogue ({{count}})"
+}

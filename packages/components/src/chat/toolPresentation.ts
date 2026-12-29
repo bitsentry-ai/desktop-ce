@@ -25,9 +25,17 @@ type Translate = (key: string, values?: JsonObject) => string;
 
 const K = "common.chat.tools";
 
+const MCP_LOOKUP_TOOLS = new Set([
+  "list_mcp_servers",
+  "search_mcp_tools",
+  "describe_mcp_tool",
+]);
+
 /** Coding agent CLIs call our host tools through MCP, which prefixes the server name. */
-function baseToolName(toolName: string): string {
-  return toolName.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "").replace(/^bitsentry[.:]/, "");
+export function baseToolName(toolName: string): string {
+  return toolName
+    .replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "")
+    .replace(/^bitsentry[.:_]/, "");
 }
 
 export function toolKind(toolName: string): ToolKind {
@@ -35,8 +43,8 @@ export function toolKind(toolName: string): ToolKind {
   if (name === "execute_runbook") return toolKindSchema.enum.runbook;
   if (name === "execute_shell_command") return toolKindSchema.enum.command;
   if (name === "ssh_journal_query" || name === "list_log_sources" || name === "get_checkpoint") return toolKindSchema.enum.logs;
-  if (name === "execute_http_request") return toolKindSchema.enum.request;
-  if (/^(list|get|read|search)_/.test(name)) return toolKindSchema.enum.lookup;
+  if (name === "execute_http_request" || name === "invoke_mcp_tool") return toolKindSchema.enum.request;
+  if (MCP_LOOKUP_TOOLS.has(name) || /^(list|get|read|search)_/.test(name)) return toolKindSchema.enum.lookup;
   if (/^(propose|draft)_/.test(name) || name === "ticket_operation" || name === "request_customer_report_input") return toolKindSchema.enum.draft;
   return toolKindSchema.enum.other;
 }
@@ -53,10 +61,31 @@ function humanizeToolName(name: string): string {
   return name.replace(/^(list|get|read|search|propose|draft)_/, "").replace(/_/g, " ");
 }
 
+function mcpToolDetail(name: string, input: JsonInputObject | undefined): string | undefined {
+  if (name === "list_mcp_servers") {
+    return humanizeToolName(name);
+  }
+  if (name === "search_mcp_tools") {
+    const parts = [readString(input, "serverName"), readString(input, "query")].filter(
+      (part): part is string => part !== undefined,
+    );
+    return parts.length > 0 ? parts.join(" · ") : humanizeToolName(name);
+  }
+  if (name === "describe_mcp_tool" || name === "invoke_mcp_tool") {
+    const parts = [readString(input, "serverName"), readString(input, "toolName")].filter(
+      (part): part is string => part !== undefined,
+    );
+    return parts.length > 0 ? parts.join(" · ") : humanizeToolName(name);
+  }
+  return undefined;
+}
+
 /** The argument worth showing next to the verb, if any. */
 export function toolDetail(card: ToolCallCard): string | undefined {
   const name = baseToolName(card.toolName);
   const input = card.input;
+  const mcpDetail = mcpToolDetail(name, input);
+  if (mcpDetail !== undefined) return mcpDetail;
   switch (toolKind(card.toolName)) {
     case "runbook":
       return readString(input, "runbookTitle", "title", "runbookId");

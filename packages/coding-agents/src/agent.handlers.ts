@@ -12,11 +12,13 @@ import type {
   AgentSendInput,
   AgentSessionStatus,
   RunbookContext,
+  ToolResult,
 } from '@bitsentry-ce/core/features/agent-runtime/types'
 import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
 import type { RunbookContextV1 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import type { AgentQueuePersistence } from '@bitsentry-ce/core/features/agent-runtime'
+import type { ExternalMcpGatewayPort } from '@bitsentry-ce/core/features/mcp'
 import type {
   AgentRuntimeIncidentHistoryLoader,
   AgentRuntimeIncidentHistorySaver,
@@ -43,6 +45,7 @@ export interface AgentRuntimeSessionController {
   requestRunbookAuthoringRevision(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }): Promise<RunbookAuthoringProposalDecisionResult>
   restoreRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string }): Promise<RunbookAuthoringProposalDecisionResult>
   decideRunbookRun(input: { approvalId: string; approved: boolean }): Promise<void>
+  decideMcpToolCall(approvalId: string, approved: boolean): Promise<ToolResult>
 }
 
 export interface AgentHandlerDependencies {
@@ -60,6 +63,7 @@ export interface AgentServiceDependencies {
   loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader
   saveIncidentMessages?: AgentRuntimeIncidentHistorySaver
   queueStore?: AgentQueuePersistence
+  mcpGateway?: ExternalMcpGatewayPort
   windowGetter: () => AgentRuntimeWindow | null
 }
 
@@ -74,13 +78,14 @@ export type AgentRuntimeServiceClass = new (
   loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader,
   saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
   queueStore?: AgentQueuePersistence,
+  mcpGateway?: ExternalMcpGatewayPort,
 ) => AgentRuntimeSessionController
 
 export function createDesktopAgentService(
   dependencies: AgentServiceDependencies,
   services: { AgentRuntimeService: AgentRuntimeServiceClass },
 ): AgentRuntimeSessionController {
-  const { llmAdapter, runbookGateway, runbookStore, onRunbooksChanged, connectorRuntime, authoringProposalStore, loadIncidentMessages, saveIncidentMessages, queueStore, windowGetter } = dependencies
+  const { llmAdapter, runbookGateway, runbookStore, onRunbooksChanged, connectorRuntime, authoringProposalStore, loadIncidentMessages, saveIncidentMessages, queueStore, mcpGateway, windowGetter } = dependencies
   return new services.AgentRuntimeService(
     windowGetter,
     llmAdapter,
@@ -92,6 +97,7 @@ export function createDesktopAgentService(
     loadIncidentMessages,
     saveIncidentMessages,
     queueStore,
+    mcpGateway,
   )
 }
 
@@ -109,6 +115,7 @@ export type DesktopAgentHandlers = {
   'agent:requestRunbookAuthoringRevision'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
   'agent:restoreRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
   'agent:decideRunbookRun'(payload: unknown): Promise<void>
+  'agent:decideMcpToolCall'(payload: unknown): Promise<ToolResult>
 }
 
 function nullWhenSessionMissing<T>(read: () => T): Promise<T | null> {
@@ -201,8 +208,17 @@ export function createDesktopAgentHandlers(
     'agent:requestRunbookAuthoringRevision': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.requestRunbookAuthoringRevision(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }),
     'agent:restoreRunbookAuthoringProposal': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.restoreRunbookAuthoringProposal(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string }),
     'agent:decideRunbookRun': (payload: unknown): Promise<void> => agentRuntime.decideRunbookRun(payload as { approvalId: string; approved: boolean }),
+    'agent:decideMcpToolCall': (payload: unknown): Promise<ToolResult> => {
+      const input = mcpToolDecisionSchema.parse(payload)
+      return agentRuntime.decideMcpToolCall(input.approvalId, input.approved)
+    },
   }
 }
+
+const mcpToolDecisionSchema = z.object({
+  approvalId: z.string().min(1),
+  approved: z.boolean(),
+}).strict()
 
 const agentStartInputSchema = z.custom<AgentStartInput>(
   (value) =>

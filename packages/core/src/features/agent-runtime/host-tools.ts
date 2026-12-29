@@ -52,6 +52,13 @@ import {
   resolveCatalogModel,
   resolveCatalogModelForProvider,
 } from '../llm/modelCatalog'
+import {
+  mcpGatewayToolNameSchema,
+  type ExternalMcpGatewayPort,
+  type McpToolApprovalRequestPayload,
+  type McpToolProfile,
+} from '../mcp'
+import { getMcpGatewayHostTool } from './mcp-host-tools'
 
 const safeToolsWarning = 'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or connector step for read-only data shaping.'
 const editParentProposalPlaceholders = new Set([
@@ -309,6 +316,14 @@ export const hostToolNameSchema = z.enum([
 export type HostToolName =
   z.infer<typeof hostToolNameSchema>
 
+export const effectiveHostToolNameSchema = z.enum([
+  ...hostToolNameSchema.options,
+  ...mcpGatewayToolNameSchema.options,
+])
+
+export type EffectiveHostToolName =
+  z.infer<typeof effectiveHostToolNameSchema>
+
 export interface AgentSessionRef {
   id: string
   currentTurnId?: string
@@ -330,7 +345,7 @@ export interface AgentSessionRef {
 
 export type HostToolEvent = {
   toolCallId: string
-  toolName: HostToolName
+  toolName: EffectiveHostToolName
   args: JsonInputObject
   timestamp: string
 } & (
@@ -344,6 +359,14 @@ export interface HostToolContext {
   customerReportIntake?: CustomerReportIntakePort;
   gateway: RunbookGateway
   session: AgentSessionRef
+  mcpGateway?: ExternalMcpGatewayPort
+  toolProfile?: McpToolProfile
+  requestMcpApproval?: (
+    requestKey: string,
+    payload: McpToolApprovalRequestPayload,
+    executeAfterApproval: () => Promise<ToolResult>,
+  ) => { approvalId: string }
+  signal?: AbortSignal
   buildRequestKey?: (
     session: AgentSessionRef,
     runbook: RunbookRecord,
@@ -371,7 +394,7 @@ export interface HostToolContext {
 }
 
 export interface HostToolSpec<Args> {
-  name: HostToolName
+  name: EffectiveHostToolName
   description: string
   argsSchema: z.ZodObject<z.ZodRawShape>
   providerArgsSchema?: z.ZodObject<z.ZodRawShape>
@@ -385,13 +408,13 @@ export type ProposeRunbookCreateHostToolInput = z.infer<typeof proposeRunbookCre
 
 type HostToolValidationError = {
   code: 'INVALID_TOOL_ARGUMENTS'
-  toolName: HostToolName
+  toolName: EffectiveHostToolName
   issues: Array<{ path: string; message: string }>
 }
 
 let nextHostToolCallSequence = 0
 
-function createHostToolCallId(toolName: HostToolName): string {
+function createHostToolCallId(toolName: EffectiveHostToolName): string {
   nextHostToolCallSequence += 1
   return `host-${toolName}-${nextHostToolCallSequence}`
 }
@@ -414,7 +437,7 @@ function structuredToolError(
 }
 
 function createValidationError(
-  toolName: HostToolName,
+  toolName: EffectiveHostToolName,
   error: z.ZodError<unknown>,
 ): ToolResult {
   const issues: HostToolValidationError['issues'] = error.issues.map((issue) => ({
@@ -1346,12 +1369,26 @@ function jsonObjectArgs(rawArgs: unknown): JsonInputObject {
   return {}
 }
 
+function resolveExecutableHostTool(
+  context: HostToolContext,
+  name: string,
+): HostToolSpec<unknown> | undefined {
+  if (context.toolProfile === 'runbook_step') {
+    if (context.mcpGateway === undefined) return undefined
+    return getMcpGatewayHostTool(context.mcpGateway, name)
+  }
+  const builtin = getHostTool(name)
+  if (builtin !== undefined) return builtin
+  if (context.mcpGateway === undefined) return undefined
+  return getMcpGatewayHostTool(context.mcpGateway, name)
+}
+
 export async function executeHostTool(
   context: HostToolContext,
   name: string,
   rawArgs: unknown,
 ): Promise<ToolResult | null> {
-  const tool = getHostTool(name)
+  const tool = resolveExecutableHostTool(context, name)
   if (tool === undefined) return null
   const normalizedArgs = normalizeHostToolArgs(rawArgs)
   const diagnosticArgs = jsonObjectArgs(normalizedArgs)

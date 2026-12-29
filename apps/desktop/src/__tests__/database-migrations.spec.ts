@@ -16,7 +16,7 @@ import { SqliteAgentQueueStore } from '@bitsentry-ce/core/features/agent-runtime
 import { createDesktopDatabaseSeeders } from '@bitsentry-ce/core/features/desktop/create-desktop-database-seeders'
 
 const { default: Database } = await import('better-sqlite3')
-const CURRENT_SCHEMA_VERSION = 25
+const CURRENT_SCHEMA_VERSION = 26
 const tempDirectories: string[] = []
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -117,13 +117,14 @@ describe('desktop SQLite upgrades', () => {
     expect(firstUserVersion[0]?.user_version).toBe(CURRENT_SCHEMA_VERSION)
     expect(await getDatabase().$queryRawUnsafe(`
       SELECT name FROM sqlite_master WHERE type = 'table'
-      AND name IN ('ConnectorConnection', 'ExternalResource', 'ResourceLink', 'ConnectorOperation', 'ConnectorDelivery')
+      AND name IN ('ConnectorConnection', 'ExternalResource', 'ResourceLink', 'ConnectorOperation', 'ConnectorDelivery', 'McpServer')
       ORDER BY name
     `)).toEqual([
       { name: 'ConnectorConnection' },
       { name: 'ConnectorDelivery' },
       { name: 'ConnectorOperation' },
       { name: 'ExternalResource' },
+      { name: 'McpServer' },
       { name: 'ResourceLink' },
     ])
 
@@ -168,6 +169,7 @@ describe('desktop SQLite upgrades', () => {
       DROP TABLE "ExternalResource";
       DROP TABLE "ConnectorConnection";
       DROP TABLE "AgentQueuedMessage";
+      DROP TABLE "McpServer";
       ALTER TABLE "Setting" DROP COLUMN "updatedAt";
       DELETE FROM "_MigrationLedger" WHERE "version" = ${String(CURRENT_SCHEMA_VERSION)};
       PRAGMA user_version = ${String(CURRENT_SCHEMA_VERSION - 1)};
@@ -182,8 +184,8 @@ describe('desktop SQLite upgrades', () => {
       'SELECT "value" FROM "Setting" WHERE "key" = \'retained.setting\'',
     )).toEqual([{ value: 'retained-value' }])
     expect(await getDatabase().$queryRawUnsafe(
-      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('AgentQueuedMessage', 'ConnectorConnection') ORDER BY name`,
-    )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'ConnectorConnection' }])
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('AgentQueuedMessage', 'ConnectorConnection', 'McpServer') ORDER BY name`,
+    )).toEqual([{ name: 'AgentQueuedMessage' }, { name: 'ConnectorConnection' }, { name: 'McpServer' }])
     const where = { key: 'retained.setting' }
     expect(await getDatabase().setting.update({ where, data: { value: 'changed' } })).toMatchObject({ value: 'changed' })
   })
