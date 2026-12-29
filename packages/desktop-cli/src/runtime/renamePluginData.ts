@@ -19,6 +19,19 @@ async function names(client: DbClient, sql: string): Promise<string[]> {
   return (await client.$queryRawUnsafe<{ name: string }>(sql)).map(({ name }) => name)
 }
 
+async function renameInvestigationData(client: DbClient, tables: string[]): Promise<void> {
+  if (tables.includes('InvestigationToolRun')) {
+    for (const [from, to] of TOOLS) await client.$executeRawUnsafe(`UPDATE "InvestigationToolRun" SET "toolName" = '${to}' WHERE "toolName" = '${from}'`)
+  }
+  if (tables.includes('InvestigationSession')) {
+    await client.$executeRawUnsafe(`
+      UPDATE "InvestigationSession" SET "runbookContextJson" = json_remove(json_set("runbookContextJson",
+        '$.summary.actionTypeCounts.connector', json_extract("runbookContextJson", '${PLUGIN_COUNT}')), '${PLUGIN_COUNT}')
+      WHERE CASE WHEN json_valid("runbookContextJson") THEN json_extract("runbookContextJson", '${PLUGIN_COUNT}') IS NOT NULL END
+    `)
+  }
+}
+
 /** Moves a database from before plugins and integrations were called connectors to the new names. Running it again changes nothing. */
 export async function renamePluginData(client: DbClient): Promise<void> {
   await client.$transaction(async () => {
@@ -31,16 +44,7 @@ export async function renamePluginData(client: DbClient): Promise<void> {
       await client.$executeRawUnsafe('ALTER TABLE "ConnectorOperation" RENAME COLUMN "pluginVersion" TO "connectorVersion"')
     }
     if (tables.includes('RunbookAction')) await client.$executeRawUnsafe(`UPDATE "RunbookAction" SET "type" = 'connector' WHERE "type" = 'plugin'`)
-    if (tables.includes('InvestigationToolRun')) {
-      for (const [from, to] of TOOLS) await client.$executeRawUnsafe(`UPDATE "InvestigationToolRun" SET "toolName" = '${to}' WHERE "toolName" = '${from}'`)
-    }
-    if (tables.includes('InvestigationSession')) {
-      await client.$executeRawUnsafe(`
-        UPDATE "InvestigationSession" SET "runbookContextJson" = json_remove(json_set("runbookContextJson",
-          '$.summary.actionTypeCounts.connector', json_extract("runbookContextJson", '${PLUGIN_COUNT}')), '${PLUGIN_COUNT}')
-        WHERE CASE WHEN json_valid("runbookContextJson") THEN json_extract("runbookContextJson", '${PLUGIN_COUNT}') IS NOT NULL END
-      `)
-    }
+    await renameInvestigationData(client, tables)
     for (const table of tables.filter((name) => !/^(Integration|Connector|CustomerReport)/.test(name))) {
       for (const column of await names(client, `SELECT name FROM pragma_table_info('${table}') WHERE type = 'TEXT' AND (name LIKE '%Json' OR name = 'content' OR ('${table}' = 'ErrorSource' AND name = 'additionalMetadata'))`)) {
         const renamed = (table === 'IncidentMessage' ? CHAT_JSON : STORED_JSON).reduce((text, [from, to]) => `replace(${text}, '${from}', '${to}')`, `"${column}"`)
