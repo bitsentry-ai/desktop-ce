@@ -24,7 +24,7 @@ function requirePort<T>(
   return port;
 }
 
-const queryKeys = {
+export const queryKeys = {
   diagnosisRoot: [CE_QUERY_KEY_PREFIX, 'diagnosis'] as const,
   diagnosisResults: (params: DiagnosisQuery = {}) =>
     [...queryKeys.diagnosisRoot, 'results', params] as const,
