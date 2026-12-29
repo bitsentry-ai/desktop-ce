@@ -7,6 +7,8 @@ packages:
   - '!packages/connectors/outline'
   - '!packages/connectors/workos'
   - 'packages/electron-trpc/packages/*'
+  # Git leaves this folder of the renamed connector SDK behind in an existing checkout.
+  - '!packages/plugin-sdk'
 supportedArchitectures:
   cpu:
     - current
