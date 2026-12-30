@@ -8,8 +8,8 @@ import { parse as parseYaml } from "yaml";
 
 // The first-party connector index. v1 has no versioning: install fetches the
 // latest, and only the latest exists. The index is a YAML file in Cloudflare
-// R2, while public connector artifacts are served from the approved Desktop CE
-// GitHub Release. Override the index URL with BITSENTRY_CONNECTOR_INDEX_URL (it
+// R2, while each connector's file is served from the GitHub releases of its own
+// repository. Override the index URL with BITSENTRY_CONNECTOR_INDEX_URL (it
 // must stay on the first-party R2 origin).
 const DEFAULT_CONNECTOR_INDEX_URL = "https://downloads.bitsentry.ai/connectors/index.yaml";
 const DEFAULT_CONNECTOR_INDEX_ORIGIN = new URL(
@@ -17,7 +17,7 @@ const DEFAULT_CONNECTOR_INDEX_ORIGIN = new URL(
 ).origin;
 const FIRST_PARTY_CONNECTOR_RELEASE_ORIGIN = "https://github.com";
 const FIRST_PARTY_CONNECTOR_RELEASE_PATH =
-  /^\/bitsentry-ai\/desktop-ce\/releases\/download\/[^/]+\/[^/]+\.connector\.js$/;
+  /^\/bitsentry-ai\/bitsentry-connector-([a-z0-9-]+)\/releases\/download\/[^/]+\/\1\.connector\.js$/;
 
 const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
 
@@ -62,7 +62,7 @@ export function assertFirstPartyRemoteUrl(source: string, label: string): void {
     FIRST_PARTY_CONNECTOR_RELEASE_PATH.test(parsed.pathname);
   if (!isFirstPartyIndex && !isApprovedReleaseArtifact) {
     throw new Error(
-      `Remote connector ${label} must use the first-party R2 origin ${DEFAULT_CONNECTOR_INDEX_ORIGIN} or the approved Desktop CE GitHub release path`,
+      `Remote connector ${label} must use the first-party R2 origin ${DEFAULT_CONNECTOR_INDEX_ORIGIN} or the connector's own BitSentry GitHub release`,
     );
   }
 }

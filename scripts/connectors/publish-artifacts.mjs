@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -14,7 +13,6 @@ const desktopRequire = createRequire(
   path.join(workspaceRoot, "apps", "desktop", "package.json"),
 );
 const { PutObjectCommand, S3Client } = desktopRequire("@aws-sdk/client-s3");
-const { parse: parseYaml } = desktopRequire("yaml");
 const artifactRoot = path.join(workspaceRoot, "build", "connectors");
 const dryRun = process.argv.includes("--dry-run");
 const requiredEnvNames = [
@@ -78,92 +76,6 @@ function contentTypeFor(fileName) {
   return "application/octet-stream";
 }
 
-function assertReleaseArtifactBaseUrl() {
-  const value = process.env.CONNECTOR_ARTIFACT_BASE_URL?.trim();
-  if (value === undefined || value.length === 0) {
-    throw new Error(
-      "CONNECTOR_ARTIFACT_BASE_URL is required when publishing the connector index.",
-    );
-  }
-}
-
-async function assertReleaseArtifactIndex() {
-  const indexSource = await readFile(
-    path.join(artifactRoot, "index.yaml"),
-    "utf8",
-  );
-  let index;
-  try {
-    index = parseYaml(indexSource);
-  } catch {
-    throw new Error("Connector artifact index must contain valid YAML.");
-  }
-
-  const connectors = index?.connectors;
-  if (
-    connectors === null ||
-    typeof connectors !== "object" ||
-    Array.isArray(connectors) ||
-    Object.keys(connectors).length === 0
-  ) {
-    throw new Error("Connector artifact index must contain at least one connector.");
-  }
-
-  for (const [connectorId, entry] of Object.entries(connectors)) {
-    const artifactUrl = entry?.artifactUrl;
-    let parsedUrl;
-    try {
-      parsedUrl = new URL(artifactUrl);
-    } catch {
-      throw new Error(
-        `Connector ${connectorId} must use an approved GitHub release artifact URL.`,
-      );
-    }
-
-    if (
-      parsedUrl.origin !== "https://github.com" ||
-      parsedUrl.search !== "" ||
-      parsedUrl.hash !== "" ||
-      !/^\/bitsentry-ai\/desktop-ce\/releases\/download\/[^/]+\/[^/]+\.connector\.js$/.test(
-        parsedUrl.pathname,
-      )
-    ) {
-      throw new Error(
-        `Connector ${connectorId} must use an approved GitHub release artifact URL.`,
-      );
-    }
-
-    if (typeof entry?.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(entry.sha256.trim())) {
-      throw new Error(
-        `Connector ${connectorId} is missing a valid sha256 checksum in build/connectors/index.yaml.`,
-      );
-    }
-
-    const expectedSha256 = entry.sha256.trim().toLowerCase();
-    const localArtifactBytes = await readFile(path.join(artifactRoot, `${connectorId}.connector.js`));
-    const localSha256 = createHash("sha256").update(localArtifactBytes).digest("hex");
-    if (localSha256 !== expectedSha256) {
-      throw new Error(
-        `Connector ${connectorId} local artifact SHA-256 mismatch (index=${expectedSha256}, local=${localSha256}).`,
-      );
-    }
-
-    const response = await fetch(artifactUrl);
-    if (!response.ok) {
-      throw new Error(
-        `Connector ${connectorId} release artifact could not be fetched for checksum verification (${String(response.status)} ${response.statusText}).`,
-      );
-    }
-    const publishedBytes = Buffer.from(await response.arrayBuffer());
-    const publishedSha256 = createHash("sha256").update(publishedBytes).digest("hex");
-    if (publishedSha256 !== expectedSha256) {
-      throw new Error(
-        `Connector ${connectorId} published release artifact SHA-256 mismatch (index=${expectedSha256}, release=${publishedSha256}). Refusing to publish mismatched index.`,
-      );
-    }
-  }
-}
-
 async function listPublishableArtifacts() {
   const indexPath = path.join(artifactRoot, "index.yaml");
   const indexStat = await stat(indexPath).catch(() => null);
@@ -172,6 +84,9 @@ async function listPublishableArtifacts() {
   }
   if (indexStat.size === 0) {
     throw new Error("Refusing to publish an empty connector index.");
+  }
+  if ((await readFile(indexPath, "utf8")).includes('artifactUrl: "./')) {
+    throw new Error("Refusing to publish an index of local files. Build it with --from-releases first.");
   }
 
   return ["index.yaml"];
@@ -206,11 +121,6 @@ async function uploadArtifact(client, r2Environment, fileName) {
 }
 
 async function main() {
-  if (!dryRun) {
-    assertReleaseArtifactBaseUrl();
-    await assertReleaseArtifactIndex();
-  }
-
   const files = await listPublishableArtifacts();
   if (dryRun) {
     process.stdout.write(

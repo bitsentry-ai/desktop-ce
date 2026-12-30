@@ -17,28 +17,27 @@ describe('first-party connector URL policy', () => {
     vi.unstubAllGlobals()
   })
 
-  it('allows artifacts from the Desktop CE GitHub release path', () => {
+  it('allows a connector file from the releases of its own repository', () => {
     expect(() =>
       assertFirstPartyRemoteUrl(
-        'https://github.com/bitsentry-ai/desktop-ce/releases/download/connector-catalog/sentry.connector.js',
+        'https://github.com/bitsentry-ai/bitsentry-connector-sentry/releases/download/v0.4.0/sentry.connector.js',
         'artifacts',
       ),
     ).not.toThrow()
   })
 
-  it('rejects GitHub URLs outside the Desktop CE release path', () => {
-    expect(() =>
-      assertFirstPartyRemoteUrl(
-        'https://github.com/bitsentry-ai/bitsentry-connector-sentry/releases/download/v0.1.0/sentry.connector.js',
-        'artifacts',
-      ),
-    ).toThrow('Remote connector artifacts')
+  it.each([
+    'https://github.com/bitsentry-ai/desktop-ce/releases/download/v0.4.0/sentry.connector.js',
+    'https://github.com/bitsentry-ai/bitsentry-connector-github/releases/download/v0.4.0/sentry.connector.js',
+    'https://github.com/someone-else/bitsentry-connector-sentry/releases/download/v0.4.0/sentry.connector.js',
+  ])('rejects a GitHub file outside the connector repository: %s', (url) => {
+    expect(() => assertFirstPartyRemoteUrl(url, 'artifacts')).toThrow('Remote connector artifacts')
   })
 
   it('keeps connector indexes restricted to the R2 origin', () => {
     expect(() =>
       assertFirstPartyRemoteUrl(
-        'https://github.com/bitsentry-ai/desktop-ce/releases/download/connector-catalog/index.yaml',
+        'https://github.com/bitsentry-ai/bitsentry-connector-sentry/releases/download/v0.4.0/index.yaml',
         'indexes',
       ),
     ).toThrow('Remote connector indexes')
@@ -92,7 +91,7 @@ describe('first-party connector URL policy', () => {
           'connectors:',
           '  demo:',
           '    description: Unchecked remote connector.',
-          '    artifactUrl: https://github.com/bitsentry-ai/desktop-ce/releases/download/connector-catalog/demo.connector.js',
+          '    artifactUrl: https://github.com/bitsentry-ai/bitsentry-connector-demo/releases/download/v1.0.0/demo.connector.js',
           '',
         ].join('\n'),
         { status: 200 },

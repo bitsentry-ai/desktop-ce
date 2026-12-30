@@ -1,4 +1,4 @@
-name: Publish Connector Artifacts
+name: Publish Connector Index
 
 on:
   push:
@@ -20,14 +20,11 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish first-party connector artifacts
+    name: Publish the connector index
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
-    env:
-      CONNECTOR_RELEASE_TAG: connector-catalog-${{ github.sha }}-${{ github.run_id }}
-      CONNECTOR_ARTIFACT_BASE_URL: https://github.com/${{ github.repository }}/releases/download/connector-catalog-${{ github.sha }}-${{ github.run_id }}
+      contents: read
 
     steps:
       - name: Checkout repository
@@ -63,23 +60,9 @@ jobs:
         shell: bash
         run: pnpm run connectors:test
 
-      - name: Build connector artifacts
+      - name: Build connector packages
         shell: bash
         run: pnpm run connectors:build
-
-      - name: Publish connector artifacts to GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release create "$CONNECTOR_RELEASE_TAG" build/connectors/*.connector.js \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Connector downloads for the app" \
-            --notes "The app installs its connectors from these files. This is not a version of the app. Built from ${GITHUB_SHA}." \
-            --prerelease \
-            --latest=false
 
       - name: Publish connector index to R2
         shell: bash
@@ -90,15 +73,3 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_CONNECTOR_PREFIX: connectors
         run: pnpm run connectors:publish-artifacts
-
-      - name: Delete connector releases that the index no longer uses
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
-            --jq '[.[] | select(.tagName | startswith("connector-catalog-"))] | sort_by(.createdAt) | reverse | .[2:][].tagName' |
-            while read -r tag; do
-              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-            done
