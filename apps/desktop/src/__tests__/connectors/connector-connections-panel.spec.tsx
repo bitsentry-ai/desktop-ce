@@ -94,7 +94,7 @@ function save() {
 }
 
 async function openAddForm() {
-  fireEvent.click(await screen.findByRole('button', { name: 'settings.connectorConnections.addHeading' }))
+  fireEvent.click((await screen.findAllByRole('button', { name: 'settings.connectorConnections.connectTo' }))[0])
 }
 
 async function choose(label: string, option: string) {
@@ -423,7 +423,7 @@ describe('ConnectorConnectionsPanel', () => {
     render(<ConnectorConnectionsPanel service={service} />)
 
     // With a saved connection the add form opens on demand.
-    fireEvent.click(await screen.findByRole('button', { name: 'settings.connectorConnections.addHeading' }))
+    fireEvent.click((await screen.findAllByRole('button', { name: 'settings.connectorConnections.connectTo' }))[0])
     await screen.findByLabelText('Service URL')
     const advanced = screen.getByText('settings.connectorConnections.advanced').closest('details') as HTMLDetailsElement
     expect(advanced.open).toBe(false)
@@ -446,9 +446,9 @@ describe('ConnectorConnectionsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.cancel' }))
 
     expect(onEditConnectionChange).toHaveBeenLastCalledWith(null)
-    // Ending the edit closes the form; Add connection opens an empty one.
+    // Ending the edit closes the form; Connect opens an empty one.
     expect(screen.queryByLabelText('settings.connectorConnections.name')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.addHeading' }))
+    fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.connectTo' }))
     expect(screen.getByLabelText('settings.connectorConnections.name')).toHaveProperty('value', '')
   })
 
@@ -483,30 +483,31 @@ describe('ConnectorConnectionsPanel', () => {
     expect(document.activeElement).toBe(input)
   });
 
-  it('focuses the name input when adding from an existing connection editor', async () => {
+  it('focuses the name input when adding after an existing connection editor', async () => {
     const { rows, service } = createConnectionService()
     rows.push({ ...storedConnection, enabled: true })
     render(<ConnectorConnectionsPanel service={service} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'settings.connectorConnections.edit' }))
     expect(screen.getByLabelText('settings.connectorConnections.name')).toHaveProperty('value', 'Disabled')
-    fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.addHeading' }))
+    fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.connectTo' }))
 
     const input = screen.getByLabelText('settings.connectorConnections.name')
     expect(input).toHaveProperty('value', '')
     expect(document.activeElement).toBe(input)
   });
 
-  it('opens the add form from the Connections heading once connections exist, and cancels it', async () => {
+  it('opens the add form from the catalog once connections exist, and cancels it', async () => {
     const { rows, service } = createConnectionService()
     rows.push({ ...storedConnection, enabled: true })
     render(<ConnectorConnectionsPanel service={service} />)
 
-    const add = await screen.findByRole('button', { name: 'settings.connectorConnections.addHeading' })
+    const add = await screen.findByRole('button', { name: 'settings.connectorConnections.connectTo' })
     expect(screen.queryByLabelText('settings.connectorConnections.name')).toBeNull()
     fireEvent.click(add)
     expect(screen.getByRole('region', { name: 'settings.connectorConnections.addHeading' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'settings.connectorConnections.addHeading' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'settings.connectorConnections.connectTo' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'settings.connectorConnections.cancel' }))
     expect(screen.queryByLabelText('settings.connectorConnections.name')).toBeNull()
   })

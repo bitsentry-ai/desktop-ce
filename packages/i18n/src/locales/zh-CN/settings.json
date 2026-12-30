@@ -413,5 +413,12 @@
   "settings.connectorConnections.advanced": "高级",
   "settings.connectorsEmpty.hint": "请安装或启用一个声明了错误来源的连接器。",
   "settings.sectionNav.label": "分区",
-  "settings.connectorsEmpty.availableSources": "可用的连接器数据源：{{sources}}。"
+  "settings.connectorsEmpty.availableSources": "可用的连接器数据源：{{sources}}。",
+  "settings.connectorConnections.catalogTitle": "连接器",
+  "settings.connectorConnections.catalogHint": "由 BitSentry 自行运行",
+  "settings.connectorConnections.connect": "连接",
+  "settings.connectorConnections.connectTo": "连接 {{name}}",
+  "settings.mcpServers.catalogHint": "由服务器决定提供哪些工具",
+  "settings.mcpServers.ownServer": "您自己的服务器",
+  "settings.mcpServers.ownServerHint": "添加 URL 或粘贴 JSON"
 }
