@@ -134,7 +134,7 @@ jobs:
       - name: Use the current release scripts for an older version
         if: github.event.inputs.source_tag != ''
         shell: bash
-        run: git checkout "$GITHUB_SHA" -- scripts/release
+        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{prune-r2-channel,rewrite-update-manifest,verify-update-manifest}.ts
 
       - name: Checkout CE package submodules
         shell: bash
@@ -252,7 +252,7 @@ jobs:
       - name: Use the current release scripts for an older version
         if: github.event.inputs.source_tag != ''
         shell: bash
-        run: git checkout "$GITHUB_SHA" -- scripts/release
+        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{prune-r2-channel,rewrite-update-manifest,verify-update-manifest}.ts
 
       - name: Checkout CE package submodules
         shell: bash
@@ -372,7 +372,7 @@ jobs:
       - name: Use the current release scripts for an older version
         if: github.event.inputs.source_tag != ''
         shell: bash
-        run: git checkout "$GITHUB_SHA" -- scripts/release
+        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{prune-r2-channel,rewrite-update-manifest,verify-update-manifest}.ts
 
       - name: Checkout CE package submodules
         shell: bash
