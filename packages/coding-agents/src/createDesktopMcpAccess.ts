@@ -76,7 +76,17 @@ function toAccessMessage(message: StoredChatMessage) {
 function createDesktopMcpAccessPort({ db, agentRuntime, llmAdapter, runbookStore, connectorRuntime, windowGetter }: DesktopMcpAccessDependencies, sentBy: string): McpAccessPort {
   const incidents = createDesktopStateHandlers(db)
   const results = new SqliteRunbookResultStore(db)
-  const findIncident = async (id: string) => (await incidents['incidents:list']()).find((incident) => incident.id === id)
+  const findIncident = async (id: string) => {
+    const row = await db.incidentThread.findUnique({ where: { id } })
+    if (row === null || row.deletedAt !== null) return undefined
+    return {
+      id: asString(row.id),
+      title: asString(row.title),
+      state: asString(row.state),
+      createdAt: asIsoString(row.createdAt),
+      archived: row.archivedAt !== null,
+    }
+  }
   const saveIncident = async (change: McpAccessIncidentChange): Promise<void> => {
     await incidents['incidents:saveThread']({ thread: change })
     const window = windowGetter()

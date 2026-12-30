@@ -15,10 +15,17 @@ export type McpDescribeToolResult = { ok: true; tool: McpToolDescriptor } | McpT
 export type McpInvokeToolResult = { ok: true; output: string; isError?: boolean; structuredContent?: JsonObject; truncated?: boolean } | McpToolFailure;
 export interface McpToolApprovalRequestPayload { serverName: string; toolName: string; arguments: JsonObject; toolProfile: McpToolProfile; riskLevel?: McpToolRiskLevel; serverId?: string; configRevision?: number; argumentsSha256: string; reason: string; remediation?: string; }
 export interface McpInvokeToolContext { signal?: AbortSignal; sessionId?: string; toolCallId?: string; accessLevel?: McpAccessLevel; toolProfile?: McpToolProfile; approved?: boolean; expectedServerId?: string; expectedRevision?: number; }
+/** Compact prompt manifest returned by an MCP gateway so models can skip discovery roundtrips. */
+export interface McpPromptManifest {
+  servers: Array<{ name: string; toolCount: number }>;
+  inlineTools: Array<Pick<McpToolDescriptor, "serverName" | "toolName" | "description" | "inputSchema" | "riskLevel">>;
+}
 /** Browser-safe port contract implemented by the main-process MCP gateway runtime. */
 export interface ExternalMcpGatewayPort {
+  hasEnabledServers(): Promise<boolean>;
+  getPromptManifest(options?: { accessLevel?: McpAccessLevel; toolProfile?: McpToolProfile }): Promise<McpPromptManifest>;
   listServers(input?: ListMcpServersInput): Promise<McpServerSummary[]>;
-  searchTools(input: SearchMcpToolsInput): Promise<McpSearchResult>;
-  describeTool(input: DescribeMcpToolInput): Promise<McpDescribeToolResult>;
+  searchTools(input: SearchMcpToolsInput, options?: { accessLevel?: McpAccessLevel; toolProfile?: McpToolProfile }): Promise<McpSearchResult>;
+  describeTool(input: DescribeMcpToolInput, options?: { accessLevel?: McpAccessLevel; toolProfile?: McpToolProfile }): Promise<McpDescribeToolResult>;
   invokeTool(input: InvokeMcpToolInput, context?: McpInvokeToolContext): Promise<McpInvokeToolResult>;
 }

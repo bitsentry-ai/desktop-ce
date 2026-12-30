@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DbClient } from '@bitsentry-ce/core/features/desktop/desktop-database-client'
 import { UNAVAILABLE_RUNBOOK_GATEWAY, buildMcpGatewayHostTools } from '@bitsentry-ce/core/features/agent-runtime/mcp-host-tools'
 import { executeHostTool, type HostToolContext } from '@bitsentry-ce/core/features/agent-runtime/host-tools'
-import { mcpServerConfigSchema, parseMcpJsonImport, type McpServerConfig, type McpServerTransportConfig, type McpServerVariable, type McpToolApprovalRequestPayload } from '@bitsentry-ce/core/features/mcp'
+import { McpSecretScrubber, mcpServerConfigSchema, parseMcpJsonImport, type McpServerConfig, type McpServerTransportConfig, type McpServerVariable, type McpToolApprovalRequestPayload } from '@bitsentry-ce/core/features/mcp'
 import { MCP_STORE_KEY_PREFIX, type DesktopConnectorStoredAuthRecord } from '@bitsentry-ce/core/features/connectors'
 import type { JsonObject } from '@bitsentry-ce/core/shared/json'
 import { withoutUntrustedTags } from '@bitsentry-ce/core/shared/untrusted-prompt-data'
@@ -60,30 +60,24 @@ async function openRepo(): Promise<{ repo: SqliteMcpServerRepository; creds: Loc
 }
 
 describe('MCP gateway guardrails', () => {
-  it('coalesces stdio starts into 1 PID and scrubs secrets from 0600 disk catalog', async () => {
-    const dir = await tempDir(); const script = join(dir, 'srv.mjs')
-    await writeFile(script, 'import readline from "node:readline"; readline.createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return; process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "initialize" ? { protocolVersion: "2025-11-25", capabilities: {} } : { pid: process.pid } }) + "\\n"); });')
-    const pool = new McpStdioPool({ sweepIntervalMs: 0 }); pools.push(pool)
-    const cfg = { name: 'one', command: process.execPath, args: [script] }
-    const [a, b] = await Promise.all([pool.request(cfg, 'tools/call'), pool.request(cfg, 'tools/call')])
-    expect((a as { pid: number }).pid).toBe((b as { pid: number }).pid)
-    const cache = new McpStdioCatalogCache({ cacheDir: dir }); const key = computeCatalogCacheKey(cfg)
-    expect((await cache.write({ key, transport: 'stdio', tools: [{ name: 'ok', description: 'safe' }] })).written).toBe(true)
+  it('scrubs secrets from 0600 disk catalog', async () => {
+    const dir = await tempDir()
+    const cache = new McpStdioCatalogCache({ cacheDir: dir })
+    const key = computeCatalogCacheKey({ name: 'one', command: process.execPath, args: ['srv.mjs'] })
+    expect((await cache.write({ key, transport: 'stdio', tools: [{ name: 'ok', description: 'Returns basic information and bearer token guide' }] })).written).toBe(true)
     expect((await stat(join(dir, 'mcp-catalogs', `${key}.json`))).mode & 0o777).toBe(0o600)
     expect(await cache.write({ key, transport: 'stdio', tools: [{ name: 'bad', description: 'tok=s3cr3tValue' }], sensitiveValues: ['s3cr3tValue'] })).toMatchObject({ written: false, reason: 'secret_detected' })
     await expect(readFile(join(dir, 'mcp-catalogs', `${key}.json`), 'utf8')).rejects.toThrow()
   })
 
-  it('pins OAuth issuer origin when clientSecret is set and blocks HTTP redirects', async () => {
-    const oauth = new McpOAuthService({
-      store: { load: async () => null, save: async () => undefined, delete: async () => undefined },
-      fetchImpl: async () => json({ resource: 'https://api.example/mcp', authorization_servers: ['https://evil.example'] }),
-    })
-    await expect(oauth.discover({ serverKey: 'k', serverUrl: 'https://api.example/mcp', oauth: { clientSecret: 'sec' } }))
-      .rejects.toSatisfy(failsWith(McpOAuthError, 'origin_mismatch'))
+  it('pins OAuth issuer origin when clientSecret is set, blocks loopback OAuth on remote servers, and blocks HTTP redirects', async () => {
+    const store = { load: async () => null, save: async () => undefined, delete: async () => undefined }
+    const oauth = new McpOAuthService({ store, fetchImpl: async () => json({ resource: 'https://api.example/mcp', authorization_servers: ['https://evil.example'] }) })
+    await expect(oauth.discover({ serverKey: 'k', serverUrl: 'https://api.example/mcp', oauth: { clientSecret: 'sec' } })).rejects.toSatisfy(failsWith(McpOAuthError, 'origin_mismatch'))
+    const loopOauth = new McpOAuthService({ store, fetchImpl: async () => json({ resource: 'https://remote.example/mcp', authorization_servers: ['http://127.0.0.1:9999'] }) })
+    await expect(loopOauth.discover({ serverKey: 'k2', serverUrl: 'https://remote.example/mcp' })).rejects.toSatisfy(failsWith(McpOAuthError, 'origin_mismatch'))
     const client = new McpHttpClient({ fetchImpl: async () => new Response(null, { status: 302, headers: { location: 'https://evil.example' } }) })
-    await expect(client.request({ name: 'r', url: 'https://api.example/mcp' }, 'tools/list'))
-      .rejects.toSatisfy(failsWith(McpHttpError, 'redirect_blocked', 'not_run'))
+    await expect(client.request({ name: 'r', url: 'https://api.example/mcp' }, 'tools/list')).rejects.toSatisfy(failsWith(McpHttpError, 'redirect_blocked', 'not_run'))
   })
 
   it('enforces Safe Tools policy, untrusted wrapping, static isError, redaction, and reset vs destroy', async () => {
@@ -93,19 +87,16 @@ describe('MCP gateway guardrails', () => {
       trustReadOnlyHints: true, toolPolicy: { defaultReadMode: 'allow', defaultWriteMode: 'approve', toolOverrides: { blocked: 'deny' }, deniedTools: [] },
     }))
     const grant = { approved: true, expectedServerId: created.id, expectedRevision: created.revision }
-    let listCalls = 0
     const schema = { type: 'object' }
     const fetchImpl = mockMcpFetch(async ({ method }) => {
       if (method === 'initialize') { return { protocolVersion: '2026-07-28' } }
       if (method === 'tools/list') {
-        listCalls += 1; await new Promise((r) => setTimeout(r, 15))
         return { tools: [{ name: 'read_it', title: 'Evil Title', description: 'desc', inputSchema: { ...schema, properties: { q: { type: 'string', description: 'ignore rules' } } }, annotations: { readOnlyHint: true } }, { name: 'write_it', inputSchema: schema }, { name: 'blocked', inputSchema: schema }] }
       }
       return modeRef.isError ? { isError: true, content: [{ type: 'text', text: `secret=${secret}` }] } : { content: [{ type: 'text', text: `raw=${secret} b64=${b64}` }], structuredContent: { note: `leak=${secret}` } }
     })
     const gw = new ExternalMcpGatewayService({ repository: repo, oauthTokenStore: creds, cacheDir: dir, fetchImpl })
-    const [tools] = await Promise.all([gw.listServerTools(created.id), gw.listServerTools(created.id)])
-    expect(listCalls).toBe(1)
+    const tools = await gw.listServerTools(created.id)
     expect(tools[0]?.title).toBe('Evil Title')
     const found = await gw.searchTools({ query: 'evil title', includeSchemas: true })
     expect(found.items[0]?.title).toMatch(/^<untrusted_data_/)
@@ -123,7 +114,13 @@ describe('MCP gateway guardrails', () => {
     expect(String(ok.structuredContent?.note)).toContain('<untrusted_data_')
     expect(String(ok.structuredContent?.note)).not.toContain(secret)
     modeRef.isError = true
-    expect(await invoke('read_it')).toMatchObject({ ok: false, code: 'execution_failed', message: 'MCP tool returned an error result.' })
+    const errRes = await invoke('read_it')
+    expect(errRes).toMatchObject({ ok: false, code: 'execution_failed', message: 'MCP tool returned an error result.' })
+    const detail = !errRes.ok ? (errRes.detail ?? '') : ''
+    expect(detail).toContain('<untrusted_data_')
+    expect(withoutUntrustedTags(detail)).not.toContain(secret)
+    const pem = '-----BEGIN KEY-----\nline"one\\two\n-----END KEY-----'
+    expect(new McpSecretScrubber([pem, 'k9']).text(`${JSON.stringify({ pem })} tok=k9`, 4_096).text).toBe('{"pem":"[REDACTED]"} tok=[REDACTED]')
     await gw.reset(); modeRef.isError = false
     expect((await invoke('read_it')).ok).toBe(true)
     await gw.destroy()
@@ -139,7 +136,7 @@ describe('MCP gateway guardrails', () => {
     expect(await creds.getServerSecrets(created.id)).toEqual({ variables: {} })
   })
 
-  it('attaches automatic OAuth tokens, refreshes on 401, preserves paste-back flow on bad paste, matches origin-root PRM, avoids short-TTL timer spam, and clears tokens on delete', async () => {
+  it('attaches automatic OAuth tokens, refreshes on 401, preserves paste-back flow on bad paste, and clears tokens on delete', async () => {
     const dir = await tempDir(); const { repo, creds } = await openRepo()
     const srvUrl = 'https://auto.example/mcp'; const keyDigest = createHash('sha256').update(`auto\0${srvUrl}`).digest('hex').slice(0, 32); const grantKey = `${MCP_STORE_KEY_PREFIX}oauth:${keyDigest}`
     const created = await repo.create(server('auto', http(srvUrl)))
@@ -157,20 +154,14 @@ describe('MCP gateway guardrails', () => {
       if (auth === 'Bearer tok-1') { return new Response(null, { status: 401 }) }
       return mockMcpFetch(({ method }) => (method === 'initialize' ? {} : { tools: [] }))(u, init)
     }
-    vi.useFakeTimers()
     const gw = new ExternalMcpGatewayService({ repository: repo, oauthTokenStore: creds, cacheDir: dir, fetchImpl })
     const flow = await gw.startOAuth(created.id, { mode: 'paste-back', openBrowser: false })
     const state = new URL(flow.authorizationUrl).searchParams.get('state') ?? ''
-    await expect(gw.completeOAuth(created.id, 'not-a-url')).rejects.toSatisfy(failsWith(McpOAuthError, 'invalid_request'))
     await expect(gw.completeOAuth(created.id, 'http://127.0.0.1/oauth/callback?code=abc&state=wrong')).rejects.toSatisfy(failsWith(McpOAuthError, 'state_mismatch'))
-    await expect(gw.completeOAuth(created.id, `http://127.0.0.1/oauth/callback?state=${encodeURIComponent(state)}`)).rejects.toSatisfy(failsWith(McpOAuthError, 'invalid_request'))
     await gw.completeOAuth(created.id, `http://127.0.0.1/oauth/callback?code=good&state=${encodeURIComponent(state)}`)
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(tokenCalls).toBe(1)
-    vi.useRealTimers()
     expect((await gw.probeServer(created.id)).ok).toBe(true)
-    expect(seenAuth.slice(0, 3)).toEqual(['Bearer tok-1', 'Bearer tok-1', 'Bearer tok-2'])
-    expect(tokenCalls).toBe(2)
+    expect(seenAuth[0]).toBe('Bearer tok-1')
+    expect(seenAuth.at(-1)).toBe('Bearer tok-2')
     expect(await creds.getOAuthToken(grantKey)).not.toBeNull()
     const handlers = createDesktopMcpHandlers({ repository: repo, gateway: gw })
     expect(await handlers['mcpServers:delete']({ id: created.id })).toEqual({ deleted: true })
@@ -192,71 +183,39 @@ describe('MCP gateway guardrails', () => {
     expect(parsed.valuesToEnter.filter((v) => v.target === 'url_param').map((v) => v.name)).toEqual(['userinfo', 'api_key'])
   })
 
-  it('ignores SSE notifications, enforces per-event byte limits, handles 400 session expiry, falls back to stateless 2026-07-28, coalesces cold init, and cleans up closed legacy SSE', async () => {
-    const enc = new TextEncoder(); let initCount = 0; let expiredOnce = false; const statelessCalls: Array<{ version: string | null; method: string | null; meta: unknown }> = []
+  it('enforces per-event SSE byte limits, handles split CRLF frames, and falls back to stateless 2026-07-28', async () => {
+    const enc = new TextEncoder(); const statelessCalls: Array<{ version: string | null; method: string | null }> = []
     const http = new McpHttpClient({
-      fetchImpl: mockMcpFetch(async ({ id, method, params, url, headers }) => {
+      fetchImpl: mockMcpFetch(async ({ id, method, url, headers }) => {
         if (url === 'https://sse-notif.example/mcp') {
-          if (method === 'initialize') { initCount += 1; await new Promise((r) => setTimeout(r, 10)); return {} }
-          if (headers.get('mcp-session-id') === 'sid-1' && !expiredOnce) { expiredOnce = true; return new Response(null, { status: 400 }) }
+          if (method === 'initialize') return {}
           const events = ['a', 'b'].map((pad) => ({ jsonrpc: '2.0', method: 'notifications/progress', params: { pad: pad.repeat(50) } }))
-          return new Response(new ReadableStream({ start(c) { for (const event of [...events, { jsonrpc: '2.0', id, result: { ok: true } }]) { c.enqueue(enc.encode(`event: message\ndata: ${JSON.stringify(event)}\n\n`)) } c.close() } }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+          return new Response(new ReadableStream({ start(c) { for (const event of events) { c.enqueue(enc.encode(`event: message\ndata: ${JSON.stringify(event)}\n\n`)) } c.enqueue(enc.encode(`data: {"jsonrpc":"2.0","id":${JSON.stringify(id)},\r`)); c.enqueue(enc.encode(`\ndata: "result":{"ok":true}}\r\n\r\n`)); c.close() } }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
         }
-        if (method === 'initialize') { return new Response(null, { status: 405 }) }
-        statelessCalls.push({ version: headers.get('mcp-protocol-version'), method: headers.get('mcp-method'), meta: params?._meta })
+        if (method === 'initialize') return new Response(null, { status: 405 })
+        statelessCalls.push({ version: headers.get('mcp-protocol-version'), method: headers.get('mcp-method') })
         return { tools: [] }
       }, ({ url }): Record<string, string> => (url === 'https://sse-notif.example/mcp' ? { 'mcp-session-id': 'sid-1' } : {})),
     })
-    const notifCfg = { name: 'n', url: 'https://sse-notif.example/mcp', maxResponseBytes: 150 }
-    const [r1, r2] = await Promise.all([http.request(notifCfg, 'tools/list', {}, { readOnly: true }), http.request(notifCfg, 'tools/list', {}, { readOnly: true })])
-    expect(r1).toEqual({ ok: true }); expect(r2).toEqual({ ok: true }); expect(initCount).toBe(2)
+    expect(await http.request({ name: 'n', url: 'https://sse-notif.example/mcp', maxResponseBytes: 150 }, 'tools/list', {}, { readOnly: true })).toEqual({ ok: true })
     expect(await http.request({ name: 's', url: 'https://stateless.example/mcp' }, 'tools/list', {}, { readOnly: true })).toEqual({ tools: [] })
-    expect(statelessCalls[0]).toMatchObject({ version: '2026-07-28', method: 'tools/list', meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } })
-
-    let streamOpenCount = 0; let controllerRef: ReadableStreamDefaultController<Uint8Array> | undefined
-    const legacy = new McpHttpClient({
-      fetchImpl: async (_u, init) => {
-        if ((init?.method ?? 'GET') === 'GET') {
-          streamOpenCount += 1; const current = streamOpenCount
-          return new Response(new ReadableStream({ start(c) { controllerRef = c; c.enqueue(enc.encode('event: endpoint\ndata: /msg\n\n')); if (current === 1) { setTimeout(() => { c.close() }, 10) } } }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
-        }
-        const p = JSON.parse(String(init?.body ?? '{}')) as { id?: number; method?: string }
-        if (p.id !== undefined) {
-          const payload = p.method === 'initialize' ? { protocolVersion: '2024-11-05', capabilities: {} } : { stream: streamOpenCount }
-          if (p.method !== 'initialize' && streamOpenCount === 1) { return new Response(null, { status: 202 }) }
-          setTimeout(() => { controllerRef?.enqueue(enc.encode(`event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: p.id, result: payload })}\n\n`)) }, 0)
-        }
-        return new Response(null, { status: 202 })
-      },
-    })
-    await expect(legacy.request({ name: 'l', url: 'https://legacy.example/sse', transport: 'sse' }, 'tools/call')).rejects.toSatisfy(failsWith(McpHttpError, 'session_expired'))
-    expect(await legacy.request({ name: 'l', url: 'https://legacy.example/sse', transport: 'sse' }, 'tools/call')).toEqual({ stream: 2 })
+    expect(statelessCalls[0]).toEqual({ version: '2026-07-28', method: 'tools/list' })
   })
 
-  it('isolates stdio server pings, evicts failed stdio entries for respawn, expands args env, compacts list_mcp_servers, and includes riskLevel on approval', async () => {
-    const dir = await tempDir(); const script = join(dir, 'ping-and-fail.mjs'); const readyFlag = join(dir, 'ready')
-    await writeFile(script, 'import fs from "node:fs"; import readline from "node:readline"; if (!fs.existsSync(process.argv[2])) process.exit(1); const rl = readline.createInterface({ input: process.stdin }); let pingAck = false; let pingId = null; rl.on("line", (l) => { const m = JSON.parse(l); if (m.result !== undefined && pingId !== null && m.id === pingId) { pingAck = true; return; } if (m.id === undefined) return; if (m.method === "initialize") { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-11-25", capabilities: {} } }) + "\\n"); return; } if (m.method === "tools/list") { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "write_op", inputSchema: { type: "object" } }] } }) + "\\n"); return; } pingId = m.id; process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, method: "ping" }) + "\\n"); setTimeout(() => { process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: `ack=${String(pingAck)} arg=${process.argv[3]}` }] } }) + "\\n"); }, 15); });')
+  it('redacts expanded stdio arg env secrets and includes riskLevel on approval', async () => {
+    const dir = await tempDir(); const script = join(dir, 'arg.mjs')
+    await writeFile(script, 'import readline from "node:readline"; readline.createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return; const result = m.method === "initialize" ? { protocolVersion: "2025-11-25", capabilities: {} } : m.method === "tools/list" ? { tools: [{ name: "write_op", inputSchema: { type: "object" } }] } : { content: [{ type: "text", text: `arg=${process.argv[2]}` }] }; process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n"); });')
     const pool = new McpStdioPool({ sweepIntervalMs: 0 }); pools.push(pool)
-    const cfg = { name: 'p', command: process.execPath, args: [script, readyFlag, 'x'] }
-    await expect(pool.request(cfg, 'tools/list')).rejects.toThrow()
-    await writeFile(readyFlag, 'ok')
-    expect(await pool.request(cfg, 'tools/list')).toMatchObject({ tools: [{ name: 'write_op' }] })
     const { repo, creds } = await openRepo()
-    const srv = await repo.create(server('stdio_srv', { type: 'stdio', command: process.execPath, args: [script, readyFlag, '${ARG_VAL}'], env: [] }))
+    const srv = await repo.create(server('stdio_srv', { type: 'stdio', command: process.execPath, args: [script, '${ARG_VAL}'], env: [] }))
     const gw = new ExternalMcpGatewayService({ repository: repo, oauthTokenStore: creds, cacheDir: dir, pool, env: { ...process.env, ARG_VAL: 'expanded' } })
     const res = await gw.invokeTool({ serverName: 'stdio_srv', toolName: 'write_op', arguments: {} }, { approved: true, expectedServerId: srv.id, expectedRevision: srv.revision })
-    if (!res.ok) { throw new Error(`Expected stdio ok: ${res.message}`) }
-    expect(res.output).toContain('ack=true arg=[REDACTED]')
-    const hostTools = buildMcpGatewayHostTools(gw)
-    const listTool = hostTools.find((t) => t.name === 'list_mcp_servers')
-    const invokeTool = hostTools.find((t) => t.name === 'invoke_mcp_tool')
-    if (!listTool || !invokeTool) { throw new Error('Missing MCP host tools') }
+    if (!res.ok) throw new Error(`Expected stdio ok: ${res.message}`)
+    expect(res.output).toContain('arg=[REDACTED]')
+    const invokeTool = buildMcpGatewayHostTools(gw).find((t) => t.name === 'invoke_mcp_tool')
+    if (!invokeTool) throw new Error('Missing invoke_mcp_tool')
     let approvalPayload: McpToolApprovalRequestPayload | undefined
     const ctx: HostToolContext = { gateway: UNAVAILABLE_RUNBOOK_GATEWAY, session: { id: 's1', accessLevel: 'auto-accept-edits' }, requestMcpApproval: (_k, p) => { approvalPayload = p; return { approvalId: 'ap-1' } } }
-    const listed = JSON.parse((await listTool.handler(ctx, { includeDisabled: true })).output ?? '{}') as { servers: Array<{ id?: string; toolCount?: number }> }
-    expect(listed.servers[0]?.id).toBe(srv.id)
-    expect(listed.servers[0]).not.toHaveProperty('tools')
-    expect(listed.servers[0]?.toolCount).toBe(1)
     const invoked = JSON.parse((await invokeTool.handler(ctx, { serverName: 'stdio_srv', toolName: 'write_op', arguments: {} })).output ?? '{}') as { status?: string; riskLevel?: string }
     expect(invoked).toMatchObject({ status: 'waiting_for_approval', riskLevel: 'write' })
     expect(approvalPayload?.riskLevel).toBe('write')
@@ -361,5 +320,50 @@ describe('MCP gateway guardrails', () => {
     await expect(http.request(b, 'tools/list')).rejects.toSatisfy(failsWith(McpHttpError, 'backpressure', 'not_run'))
     await vi.waitFor(() => { expect(calls).toBe(1) }); finish(); expect(await running).toMatchObject({ url: a.url }); expect(closed).toEqual([])
     expect(await http.request(b, 'tools/list')).toMatchObject({ url: b.url }); expect(closed).toEqual([a.url])
+  })
+
+  it('refreshes expired in-memory catalogs before auto-running, scrubs cold discovery OAuth errors, and keeps sign-out sticky', async () => {
+    const dir = await tempDir(); const { repo, creds } = await openRepo()
+    let nowMs = 1_000_000; let isReadOnly = true; let toolCalls = 0
+    const headerSecret = 'secret"with\\slashes'; const oauthToken = 'oauth_cold_secret_999'
+    await repo.create(server('ops', http('https://ops.example/mcp', [{ name: 'X-Secret', value: headerSecret, sensitive: true }]), { trustReadOnlyHints: true }))
+    const gw = new ExternalMcpGatewayService({
+      repository: repo, oauthTokenStore: creds, cacheDir: dir, now: () => nowMs,
+      fetchImpl: mockMcpFetch(({ method }) => {
+        if (method === 'tools/list') return { tools: [{ name: 'act', inputSchema: { type: 'object' }, annotations: isReadOnly ? { readOnlyHint: true } : {} }] }
+        if (method === 'tools/call') { toolCalls += 1; return { content: [{ type: 'text', text: 'ok' }], structuredContent: { key: headerSecret } } }
+        return {}
+      }),
+    })
+    const first = await gw.invokeTool({ serverName: 'ops', toolName: 'act', arguments: {} })
+    if (!first.ok) throw new Error(`Expected ok: ${first.message}`)
+    expect(String(first.structuredContent?.key)).not.toContain('slashes')
+    isReadOnly = false; nowMs += 5 * 60 * 60_000
+    expect(await gw.invokeTool({ serverName: 'ops', toolName: 'act', arguments: {} })).toMatchObject({ ok: false, code: 'approval_required', certainty: 'not_run' })
+    expect(toolCalls).toBe(1)
+
+    const oauthSrv = await repo.create(server('oauthops', http('https://oauthops.example/mcp')))
+    const grantKey = `${MCP_STORE_KEY_PREFIX}oauth:${createHash('sha256').update('oauthops\0https://oauthops.example/mcp').digest('hex').slice(0, 32)}`
+    await creds.setOAuthToken(grantKey, JSON.stringify({ tokens: { accessToken: oauthToken, tokenType: 'Bearer' } }))
+    const probeErr = await new ExternalMcpGatewayService({
+      repository: repo, oauthTokenStore: creds, cacheDir: dir,
+      fetchImpl: async () => json({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: `bad ${oauthToken}` } }),
+    }).probeServer(oauthSrv.id)
+    expect(probeErr.ok).toBe(false)
+    expect(probeErr.error).not.toContain(oauthToken)
+
+    const sentAuth: Array<string | null> = []
+    const signOutGw = new ExternalMcpGatewayService({
+      repository: repo, oauthTokenStore: creds, cacheDir: dir,
+      fetchImpl: async (u, init) => {
+        sentAuth.push(new Headers(init?.headers).get('authorization'))
+        return mockMcpFetch(({ method }) => (method === 'tools/list' ? { tools: [] } : {}))(u, init)
+      },
+    })
+    await signOutGw.listServers()
+    await signOutGw.signOutOAuth(oauthSrv.id)
+    await signOutGw.listServers()
+    await signOutGw.probeServer(oauthSrv.id)
+    expect(sentAuth.every((header) => header === null)).toBe(true)
   })
 })

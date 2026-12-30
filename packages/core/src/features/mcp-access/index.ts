@@ -66,19 +66,27 @@ const limit = z.number().int().min(1).max(100).default(DEFAULT_LIST_LIMIT);
 
 function shorten(value: string, maxCharacters: number): string {
   if (value.length <= maxCharacters) return value;
-  const half = maxCharacters / 2;
+  const half = Math.floor(maxCharacters / 2);
   return `${value.slice(0, half)}\n[${String(value.length - maxCharacters)} characters left out]\n${value.slice(-half)}`;
 }
 
-/** Shortens long texts until the whole result fits, so that no item of a list goes missing. */
-function toFittingJson(value: unknown, maxCharacters = MAX_TEXT_CHARACTERS): string {
-  const json = JSON.stringify(value, (_key, item: unknown) => (typeof item === "string" ? shorten(item, maxCharacters) : item));
+/** Shortens long redacted strings until the whole JSON payload fits, always returning valid JSON. */
+function toFittingJson(redactedValue: unknown, maxCharacters = MAX_TEXT_CHARACTERS): string {
+  const json = JSON.stringify(redactedValue, (_key, item: unknown) => (typeof item === "string" ? shorten(item, maxCharacters) : item));
   if (json.length <= MAX_RESULT_CHARACTERS) return json;
-  return maxCharacters > MIN_TEXT_CHARACTERS ? toFittingJson(value, maxCharacters / 2) : shorten(json, MAX_RESULT_CHARACTERS);
+  if (maxCharacters > MIN_TEXT_CHARACTERS) return toFittingJson(redactedValue, Math.floor(maxCharacters / 2));
+  let cap = MAX_RESULT_CHARACTERS - 128;
+  while (cap > MIN_TEXT_CHARACTERS) {
+    const wrapped = JSON.stringify({ truncated: true, preview: shorten(json, cap) });
+    if (wrapped.length <= MAX_RESULT_CHARACTERS) return wrapped;
+    cap = Math.floor(cap * 0.75);
+  }
+  return JSON.stringify({ truncated: true });
 }
 
 function toResult(value: unknown): CallToolResult {
-  return { content: [{ type: "text", text: wrapUntrustedPromptData(toFittingJson(JSON.parse(stringifyForModel(value)))) }] };
+  const redacted: unknown = JSON.parse(stringifyForModel(value));
+  return { content: [{ type: "text", text: wrapUntrustedPromptData(toFittingJson(redacted)) }] };
 }
 
 function found<T>(value: T | null, name: string): T {

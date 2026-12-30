@@ -56,13 +56,17 @@ export class SqliteMcpServerRepository implements ExternalMcpServerRepository {
   /** Keychain and SQLite writes of one server must not interleave. */
   private readonly inOrder = createKeyedLock()
   constructor(private readonly db: DbClient, private readonly credentialsStore: LocalMcpCredentialsStore) {}
+  async hasEnabled(): Promise<boolean> {
+    const rows = await this.db.$queryRaw<DbRow>('SELECT 1 AS "present" FROM "McpServer" WHERE "enabled" = 1 LIMIT 1')
+    return rows.length > 0
+  }
   async list(): Promise<McpServerRecord[]> { return (await this.db.mcpServer.findMany({ orderBy: { name: 'asc' } })).map(hydrate) }
   async getById(id: string): Promise<McpServerRecord | null> { const row = await this.db.mcpServer.findUnique({ where: { id } }); return row ? hydrate(row) : null }
   async getByName(name: string): Promise<McpServerRecord | null> { const row = await this.db.mcpServer.findUnique({ where: { name: name.trim() } }); return row ? hydrate(row) : null }
   async getMaterialized(id: string): Promise<ExternalMcpServer | null> { const record = await this.getById(id); return record && this.materialize(record) }
-  async listMaterializedEnabled(): Promise<ExternalMcpServer[]> {
-    const rows = await this.db.mcpServer.findMany({ where: { enabled: true }, orderBy: { name: 'asc' } })
-    return Promise.all(rows.map((row) => this.materialize(hydrate(row))))
+  async listMaterialized(records: readonly McpServerRecord[]): Promise<ExternalMcpServer[]> {
+    const secretsById = await this.credentialsStore.getManyServerSecrets(records.map((r) => r.id))
+    return records.map((record) => ({ record, transport: reveal(record.transport, secretsById.get(record.id) ?? NO_SECRETS) }))
   }
   create(input: McpServerConfig): Promise<McpServerRecord> {
     const id = randomUUID()

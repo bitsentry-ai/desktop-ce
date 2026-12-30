@@ -20,7 +20,7 @@ export type McpFailureCode = z.infer<typeof mcpFailureCodeSchema>;
 export const MCP_ARGUMENT_NAMES_ERROR = "The argument names do not match the tool's schema. Nothing ran. Read the tool's schema, then call it again.";
 const mcpExecutionCertaintySchema = z.enum(["not_run", "may_have_run"]);
 export type McpExecutionCertainty = z.infer<typeof mcpExecutionCertaintySchema>;
-export interface McpToolFailure { ok: false; code: McpFailureCode; certainty: McpExecutionCertainty; message: string; remediation?: string; riskLevel?: RiskLevel; serverId?: string; configRevision?: number; }
+export interface McpToolFailure { ok: false; code: McpFailureCode; certainty: McpExecutionCertainty; message: string; detail?: string; remediation?: string; riskLevel?: RiskLevel; serverId?: string; configRevision?: number; }
 type RiskLevel = "read" | "write" | "unknown";
 const riskLevelSchema = z.enum(["read", "write", "unknown"]);
 type PolicyMode = "allow" | "approve" | "deny";
@@ -84,7 +84,7 @@ export function effectiveMcpToolPolicy(riskLevel: RiskLevel, toolName: string, p
 /** Builds the canonical BitSentry tool identifier for an external MCP tool. */
 export function canonicalMcpToolName(serverName: string, toolName: string): string { return `mcp__${serverName}__${toolName}`; }
 /** Formats a structured MCP tool failure with a closed error code and execution certainty. */
-export function formatMcpToolFailure(input: Omit<McpToolFailure, "ok">): McpToolFailure { return { ok: false, code: mcpFailureCodeSchema.parse(input.code), certainty: mcpExecutionCertaintySchema.parse(input.certainty), message: input.message, ...(input.remediation !== undefined ? { remediation: input.remediation } : {}), ...(input.riskLevel !== undefined ? { riskLevel: riskLevelSchema.parse(input.riskLevel) } : {}), ...(input.serverId !== undefined ? { serverId: input.serverId } : {}), ...(input.configRevision !== undefined ? { configRevision: input.configRevision } : {}) }; }
+export function formatMcpToolFailure(input: Omit<McpToolFailure, "ok">): McpToolFailure { return { ok: false, code: mcpFailureCodeSchema.parse(input.code), certainty: mcpExecutionCertaintySchema.parse(input.certainty), message: input.message, ...(input.detail !== undefined ? { detail: input.detail } : {}), ...(input.remediation !== undefined ? { remediation: input.remediation } : {}), ...(input.riskLevel !== undefined ? { riskLevel: riskLevelSchema.parse(input.riskLevel) } : {}), ...(input.serverId !== undefined ? { serverId: input.serverId } : {}), ...(input.configRevision !== undefined ? { configRevision: input.configRevision } : {}) }; }
 /** Expands `${NAME}`, `${NAME:-default}`, and `${env:NAME}` placeholders in a single pass. */
 export function expandMcpEnvironmentReferences(text: string, envMap: Readonly<Record<string, string | undefined>>) {
   const missing: string[] = []; const resolvedNames: string[] = []; const seen = new Set<string>();
