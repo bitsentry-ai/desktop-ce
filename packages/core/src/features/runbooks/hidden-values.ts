@@ -1,12 +1,14 @@
-import { isJsonInputObject } from "../../shared/json";
+import { isJsonInputObject, type JsonInputValue } from "../../shared/json";
 import { RunbookProposalValidationError, withoutHiddenCharacters } from "./authoring";
-import type { RunbookActionRecord, RunbookExecutionStepRecord, RunbookRecord } from "./desktop-runbook.types";
+import type { RunbookActionRecord, RunbookExecutionRecord, RunbookExecutionStepRecord, RunbookRecord } from "./desktop-runbook.types";
 import { SecureRedactor } from "./redactor";
 
 const HIDDEN = "[hidden]";
 const HIDDEN_MARK = /(?:\[|%5B)(?:hidden|redacted)/i;
 const HARMLESS_HEADER_NAME = /^(?:accept(?:-charset|-encoding|-language)?|cache-control|content-type|user-agent)$/i;
 const REFERENCE_ONLY = /^(?:(?:bearer|basic|token)\s+)?(?:\{\{[^{}]+\}\}|\$\{[^{}]+\})$/i;
+const LOGIN_VALUE = /^(?:bearer|basic|digest)\s+\S/i;
+const FILLED_IN_OR_HIDDEN = /\{\{[^{}]+\}\}|\$\{[^{}]+\}|\[(?:secure(?:-global)?:[^\]]*|hidden)\]/g;
 const URL_PARAMETER = /(?<=[?&#])([^=&#?]+)=([^&#?]+)/g;
 const SECRET_FIELD_NAMES = [
   "auth(?!or(?!i))", "bearer", "^code$", "cookie", "credential", "csrf", "jwt", "key(?!word)", "passw", "pwd", "secret", "session", "signature", "token", "xsrf",
@@ -25,9 +27,13 @@ const SHORTEST_VALUE_RARE_IN_ORDINARY_TEXT = 6;
 
 const URL_ADDRESS = /^(?<scheme>[^\\/?#]*:\/\/)?(?:(?<login>[^\\/?#]*)@)?(?<host>[^\\/?#@]+)(?<slashes>[\\/]\s*[\\/])?/;
 
-function holdsSecret(header: unknown): header is { key: string; value: string } {
+function holdsSecret<T>(header: T): header is T & { key: string; value: string } {
   return isJsonInputObject(header) && typeof header.key === "string" && typeof header.value === "string" &&
     !HARMLESS_HEADER_NAME.test(header.key) && !REFERENCE_ONLY.test(header.value.trim());
+}
+
+function isLogin(header: { key: string; value: string }): boolean {
+  return SECRET_FIELD_NAME.test(header.key) || LOGIN_VALUE.test(header.value.trim());
 }
 
 /** Hides logins, webhook paths and token-like query values. `found` gets each hidden value. */
@@ -44,7 +50,7 @@ export function hideUrlSecrets(url: string, found: string[] = []): string {
 }
 
 function headerSecrets(header: unknown): string[] {
-  if (!holdsSecret(header) || !SECRET_FIELD_NAME.test(header.key)) return [];
+  if (!holdsSecret(header) || !isLogin(header)) return [];
   const value = header.value.trim();
   if (/cookie/i.test(header.key)) return value.split(";").map((pair) => pair.trim().replace(/(?:^[^=]*="?)|(?:"$)/g, ""));
   const token = value.replace(/(?:^\S+\s+(?:token="?)?)|(?:"$)/gi, "");
@@ -53,10 +59,8 @@ function headerSecrets(header: unknown): string[] {
   return [value, token, login, login.slice(login.indexOf(":") + 1), login.replace(/:$/, "")];
 }
 
-function sentSecrets({ input }: RunbookExecutionStepRecord): string[] {
-  const sent: string[] = [];
-  if (typeof input?.url === "string") hideUrlSecrets(input.url, sent);
-  if (Array.isArray(input?.headers)) sent.push(...input.headers.flatMap(headerSecrets));
+/** The forms in which an answer or a later step can repeat a secret that a request sent. */
+function repeatedForms(sent: string[]): string[] {
   return sent
     .flatMap((value) => [value.trim(), (new URLSearchParams(`value=${value.replaceAll("&", "%26")}`).get("value") ?? "").trim()])
     .filter((value) => value.length >= SHORTEST_VALUE_RARE_IN_ORDINARY_TEXT && !/\[secure|^(?:bearer|digest|negotiate)$/i.test(value))
@@ -64,6 +68,41 @@ function sentSecrets({ input }: RunbookExecutionStepRecord): string[] {
       const json = JSON.stringify(value).slice(1, -1);
       return [value, json, json.replaceAll("/", "\\/"), encodeURIComponent(value)];
     });
+}
+
+function sentLogins({ input }: RunbookExecutionStepRecord): string[] {
+  return Array.isArray(input?.headers) ? input.headers.flatMap(headerSecrets) : [];
+}
+
+function sentSecrets(step: RunbookExecutionStepRecord): string[] {
+  const sent = sentLogins(step);
+  if (typeof step.input?.url === "string") hideUrlSecrets(step.input.url, sent);
+  return repeatedForms(sent);
+}
+
+function hideTypedLogin(header: JsonInputValue): JsonInputValue {
+  if (!holdsSecret(header) || !isLogin(header)) return header;
+  const typed = header.value.replace(/^\s*(?:bearer|basic|digest|token)\s+/i, "").replace(FILLED_IN_OR_HIDDEN, "");
+  return /[^\s:]/.test(typed) ? { key: header.key, value: HIDDEN } : header;
+}
+
+/**
+ * A run as it is shown and saved: no typed-in login in the headers of a step, also when an answer or a later step repeats it.
+ * The parameter values stay as they are, because a new run can start with them.
+ */
+export function withoutTypedLogins<T extends RunbookExecutionRecord>(run: T): T {
+  const derivedValues = [...new Set(run.steps.flatMap((step) => repeatedForms(sentLogins(step))))];
+  const redactor = new SecureRedactor([{ key: "request", redaction: HIDDEN, derivedValues }]);
+  const steps = run.steps.map((step) => {
+    const { output, error, metadata, structuredOutput, streamDeltas } = step;
+    const input = step.input && { ...step.input };
+    for (const field of ["headers", "headersTemplate"]) {
+      const headers = input?.[field];
+      if (input !== undefined && Array.isArray(headers)) input[field] = headers.map(hideTypedLogin);
+    }
+    return { ...step, ...redactor.redact({ input, output, error, metadata, structuredOutput, streamDeltas }) };
+  });
+  return { ...run, steps };
 }
 
 /** JSON of runbooks or run steps as a model may see it: no step login, and no typed-in header or URL value that can be a secret. */

@@ -9,12 +9,17 @@ import {
   isTerminalExecutionStatus,
   parseExecutionSnapshot as parseSharedExecutionSnapshot,
 } from './execution'
+import { withoutTypedLogins } from './hidden-values'
 
 export const RUNBOOK_EXECUTION_INTERRUPTED_MESSAGE =
   'Execution interrupted because the desktop app restarted before completion.'
 export const DEFAULT_RUNBOOK_EXECUTION_HEARTBEAT_GRACE_MS = 60_000
 
-export const parseExecutionSnapshot = parseSharedExecutionSnapshot
+/** A run from before typed-in logins were hidden still has them in its saved text. */
+export function parseExecutionSnapshot(value: string | null | undefined): RunbookExecutionRecord | null {
+  const run = parseSharedExecutionSnapshot(value)
+  return run === null ? null : withoutTypedLogins(run)
+}
 
 function logSkippedRecovery(error: unknown, context: { resultId: string; executionId: string }): void {
   log.error('[runbooks] Stale-session recovery skipped result', context, error)
