@@ -13,7 +13,7 @@ body = """
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
-- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }}{% if commit.remote.pr_number %} ([#{{ commit.remote.pr_number }}](https://github.com/bitsentry-ai/bitsentry-monorepo/pull/{{ commit.remote.pr_number }})){% endif %}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }}{% if commit.remote.pr_number %} ([#{{ commit.remote.pr_number }}](https://github.com/bitsentry-ai/desktop-ce/pull/{{ commit.remote.pr_number }})){% endif %}
 {% endfor %}
 
 {% endfor %}
@@ -25,7 +25,7 @@ conventional_commits = true
 filter_unconventional = false
 protect_breaking_commits = true
 split_commits = false
-tag_pattern = "^desktop-v[0-9].*"
+tag_pattern = "^desktop-ce-v[0-9].*"
 
 commit_parsers = [
   { message = "^feat", group = "features" },
@@ -42,4 +42,4 @@ commit_parsers = [
 
 [remote.github]
 owner = "bitsentry-ai"
-repo = "bitsentry-monorepo"
+repo = "desktop-ce"

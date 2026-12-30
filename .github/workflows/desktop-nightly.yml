@@ -121,7 +121,7 @@ jobs:
     name: Package signed macOS arm64 artifact
     if: needs.change-gate.outputs.should_run == 'true'
     needs: [change-gate, quality]
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     permissions:
       contents: write

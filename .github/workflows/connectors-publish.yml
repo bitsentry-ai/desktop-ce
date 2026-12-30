@@ -76,8 +76,8 @@ jobs:
           gh release create "$CONNECTOR_RELEASE_TAG" build/connectors/*.connector.js \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "First-party connector artifacts" \
-            --notes "Public connector artifacts built from ${GITHUB_SHA}." \
+            --title "Connector downloads for the app" \
+            --notes "The app installs its connectors from these files. This is not a version of the app. Built from ${GITHUB_SHA}." \
             --prerelease \
             --latest=false
 
@@ -90,3 +90,15 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_CONNECTOR_PREFIX: connectors
         run: pnpm run connectors:publish-artifacts
+
+      - name: Delete connector releases that the index no longer uses
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+            --jq '[.[] | select(.tagName | startswith("connector-catalog-"))] | sort_by(.createdAt) | reverse | .[2:][].tagName' |
+            while read -r tag; do
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done
