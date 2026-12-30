@@ -12,6 +12,7 @@ import {
 import {
   STEP_LINK_CLASS,
   STEP_ROW_CLASS,
+  STEP_SELECT_CLASS,
   type RunbookActionTypeFieldsProps,
 } from "./RunbookActionFieldShared";
 import {
@@ -82,7 +83,7 @@ function StructuredFieldInput({
         value={fieldValue}
         disabled={disabled}
         onChange={(event) => { updateField(event.target.value); }}
-        className={FIELD_INPUT_CLASS}
+        className={`${FIELD_INPUT_CLASS} ${STEP_SELECT_CLASS}`}
       >
         {!field.required && <option value="">{t("runbooks.runbook.useConnectorDefault")}</option>}
         {field.enumValues.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -397,7 +398,7 @@ function ConnectorActionSelect({ action, connectorDescriptors, connectorsLoading
               connectorAuth,
             });
           }}
-          className={`${FIELD_INPUT_CLASS} w-full min-w-0 sm:w-auto sm:flex-1`}
+          className={`${FIELD_INPUT_CLASS} ${STEP_SELECT_CLASS} w-full min-w-0 sm:w-auto sm:flex-1`}
         >
           {selected === undefined && <option value={value} disabled>{unselectedLabel}</option>}
           {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}

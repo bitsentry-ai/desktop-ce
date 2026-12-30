@@ -2,7 +2,7 @@ import { previewRunbookLogFilter } from "@bitsentry-ce/core";
 
 import type { RunbookActionRecord } from "../../services";
 import { cn } from "../../lib/utils";
-import { STEP_LINK_CLASS, STEP_ROW_CLASS } from "./RunbookActionFieldShared";
+import { STEP_LINK_CLASS, STEP_ROW_CLASS, STEP_SELECT_CLASS } from "./RunbookActionFieldShared";
 import type { TranslationFn } from "./types";
 
 type RunbookActionLogFilterSectionProps = {
@@ -98,7 +98,7 @@ export function RunbookActionLogFilterSection({
                     },
                   });
                 }}
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50"
+                className={`w-full rounded-lg border border-border bg-background px-3 py-2 text-xs outline-none transition-colors focus:border-primary/50 ${STEP_SELECT_CLASS}`}
               >
                 <option value="first">{t("runbooks.runbook.firstMatch")}</option>
                 <option value="all">{t("runbooks.runbook.allMatches")}</option>

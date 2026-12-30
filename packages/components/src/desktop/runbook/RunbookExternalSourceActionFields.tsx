@@ -1,6 +1,7 @@
 import { cn } from "../../lib/utils";
 import {
   MISSING_SOURCE_SELECT_VALUE,
+  STEP_SELECT_CLASS,
   type RunbookActionTypeFieldsProps,
 } from "./RunbookActionFieldShared";
 
@@ -60,6 +61,7 @@ export function RunbookExternalSourceActionFields({
           disabled={errorSourcesLoading || errorSourceOptions.length === 0}
           className={cn(
             "w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none transition-colors",
+            STEP_SELECT_CLASS,
             sourceSelectClass,
           )}
         >

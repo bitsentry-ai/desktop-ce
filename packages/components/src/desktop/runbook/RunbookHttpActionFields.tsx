@@ -5,6 +5,7 @@ import type {
 import { hasRepeatedHeader } from "./actionHelpers";
 import {
   createEmptyHttpHeader,
+  STEP_SELECT_CLASS,
   type RunbookActionTypeFieldsProps,
 } from "./RunbookActionFieldShared";
 
@@ -53,7 +54,7 @@ export function RunbookHttpActionFields({
               body,
             });
           }}
-          className="rounded-lg border border-border bg-background px-2 py-2 text-xs outline-none"
+          className={`rounded-lg border border-border bg-background py-2 pl-3 text-xs outline-none transition-colors focus:border-primary/50 ${STEP_SELECT_CLASS}`}
         >
           {httpMethods.map((method) => (
             <option key={method} value={method}>
