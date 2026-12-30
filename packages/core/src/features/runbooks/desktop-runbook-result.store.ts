@@ -9,7 +9,7 @@ import {
   isTerminalExecutionStatus,
   parseExecutionSnapshot as parseSharedExecutionSnapshot,
 } from './execution'
-import { withoutTypedLogins } from './hidden-values'
+import { stringifyRunContext, withoutTypedLogins } from './hidden-values'
 
 export const RUNBOOK_EXECUTION_INTERRUPTED_MESSAGE =
   'Execution interrupted because the desktop app restarted before completion.'
@@ -291,7 +291,7 @@ export class SqliteRunbookResultStore implements RunbookResultPersistence {
           runbookTitle: input.runbook.title,
           runbookRequestKey: input.requestKey ?? null,
           runbookRevisionNumber: input.context.runbook.revisionNumber,
-          runbookContextJson: JSON.stringify(input.context),
+          runbookContextJson: stringifyRunContext(input.context),
           executionId: input.executionId,
           incidentThreadId: input.incidentThreadId ?? null,
           executionSnapshotJson: JSON.stringify(input.snapshot),
