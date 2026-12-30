@@ -15,6 +15,8 @@ interface UsageSegmentedProps<Value extends string> {
   options: ReadonlyArray<{ value: Value; label: string }>;
   onChange: (value: Value) => void;
   size?: "regular" | "small";
+  /** The name Help tours find this group by. */
+  tourId?: string;
 }
 
 /**
@@ -27,6 +29,7 @@ export function UsageSegmented<Value extends string>({
   options,
   onChange,
   size = "regular",
+  tourId,
 }: UsageSegmentedProps<Value>) {
   const selectedIndex = options.findIndex((option) => option.value === value);
   const tabStop = Math.max(0, selectedIndex);
@@ -40,7 +43,7 @@ export function UsageSegmented<Value extends string>({
     if (option.value !== value) onChange(option.value);
   };
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+    <div role="radiogroup" aria-label={label} data-tour={tourId} className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
       {options.map((option, index) => {
         const selected = option.value === value;
         return (

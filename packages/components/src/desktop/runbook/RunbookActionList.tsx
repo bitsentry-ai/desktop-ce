@@ -176,6 +176,7 @@ export function RunbookActionList({
         <div className="mt-3 flex">
           <button
             type="button"
+            data-tour="runbooks-add-step"
             onClick={() => {
               startStepAt(actions.length);
             }}

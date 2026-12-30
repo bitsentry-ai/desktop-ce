@@ -147,7 +147,7 @@ function withoutWebScheme(target: string): string {
 /** The saved connections, as plain rows above the catalog that adds one. */
 function ConnectionList({ titleId, rows, connectors, loaded, busy, onEdit, onRemove }: ConnectionListProps) {
   const { t } = useTranslation();
-  return <section aria-labelledby={titleId}>
+  return <section aria-labelledby={titleId} data-tour="connectors-list">
     <h2 id={titleId} className={cn(settingsSectionTitleClass, "pb-2")}>{t("settings.connectorConnections.connectionsHeading")}</h2>
     {rows.length === 0 && loaded && <p className={settingsDescriptionClass}>{t("settings.connectorConnections.noConnections")}</p>}
     {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((stored) => ({ stored, row: markHiddenCharacters(stored) })).map(({ stored, row }) => <li key={stored.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
@@ -442,7 +442,7 @@ export function ConnectorConnectionsPanel({ service, emptyAction, editConnection
     {noConnectors && <div className={cardClass}>
       <EmptyState icon={Plug} title={t("settings.connectorConnections.emptyTitle")} description={t("settings.connectorConnections.emptyDescription")} action={emptyAction} className="py-10" />
     </div>}
-    {!formVisible && connectors.length > 0 && <CatalogSection icon={Zap} title={t("settings.connectorConnections.catalogTitle")} hint={t("settings.connectorConnections.catalogHint")}>
+    {!formVisible && connectors.length > 0 && <CatalogSection icon={Zap} tourId="connectors-catalog" title={t("settings.connectorConnections.catalogTitle")} hint={t("settings.connectorConnections.catalogHint")}>
       <CatalogGrid>{connectors.map((item) => ({ item, name: markHiddenCharacters(item.name) })).map(({ item, name }) => <CatalogRow key={item.id} glyph={name.slice(0, 2)} name={name} description={markHiddenCharacters(item.description)}>
         <Button type="button" size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy} aria-label={t("settings.connectorConnections.connectTo", { name })} onClick={() => { openAdd(item.id); }}>{t("settings.connectorConnections.connect")}</Button>
       </CatalogRow>)}</CatalogGrid>

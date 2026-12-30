@@ -151,7 +151,7 @@ function ServerRow({ server, listTools, hasSignIn, busy, readOnlyTooltip, toolsH
   const safeName = markHiddenCharacters(server.name); const status = statusMeta(server); const label = t(status.key); const target = markHiddenCharacters(server.targetSummary); const canSignIn = hasSignIn && isRemote(server.transportType) && !readOnly;
   const toggle = <SettingsSwitch checked={server.enabled} disabled={busy.toggle || readOnly} label={safeName} onCheckedChange={onToggle} />;
   return (
-    <div className={cn("col-span-full border-t border-border first:border-t-0 @[680px]:grid @[680px]:grid-cols-subgrid", !server.enabled && "opacity-65")}>
+    <div data-tour="mcp-server" className={cn("col-span-full border-t border-border first:border-t-0 @[680px]:grid @[680px]:grid-cols-subgrid", !server.enabled && "opacity-65")}>
       <div className="grid grid-cols-1 gap-2 px-4 py-3 @[680px]:col-span-full @[680px]:grid-cols-subgrid @[680px]:items-center">
         <div className="flex min-w-0 items-center gap-2"><ServerIcon type={server.transportType} icon={server.icon} /><span className="truncate font-mono text-sm font-medium">{safeName}</span><Badge variant="secondary">{t("settings.mcpServers.toolCount", { count: server.toolCount })}</Badge></div>
         <div className="min-w-0 space-y-1"><p className="truncate font-mono text-xs text-muted-foreground" title={target}>{target}</p>
@@ -193,13 +193,13 @@ function ServersFrame({ catalog, readOnlyHint, onDiscover, onImport, onAdd, chil
   if (catalog) {
     return <CatalogSection icon={Server} title={t("settings.mcpServers.title")} hint={t("settings.mcpServers.catalogHint")}><div className="space-y-3">
       {hint}{children}
-      {buttons && <ul><CatalogRow glyph={<Plus />} name={t("settings.mcpServers.ownServer")} description={t("settings.mcpServers.ownServerHint")}>{buttons}</CatalogRow></ul>}
+      {buttons && <ul><CatalogRow tourId="mcp-add-server" glyph={<Plus />} name={t("settings.mcpServers.ownServer")} description={t("settings.mcpServers.ownServerHint")}>{buttons}</CatalogRow></ul>}
     </div></CatalogSection>;
   }
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0"><h2 className={settingsPageTitleClass}>{t("settings.mcpServers.title")}</h2><p className={cn("mt-1", settingsDescriptionClass)}>{t("settings.mcpServers.description")}</p>{hint}</div>
-      {buttons && <div className="flex flex-wrap gap-2">{buttons}</div>}
+      {buttons && <div data-tour="mcp-add-server" className="flex flex-wrap gap-2">{buttons}</div>}
     </div>
     {children}
   </>;
@@ -256,7 +256,7 @@ export function McpServersSettingsSection<Item extends McpServerListItem>({ id =
     </div></div>;
   }
   return (
-    <TooltipProvider><section id={id} className={cn("space-y-4", className)}>
+    <TooltipProvider><section id={id} data-tour="mcp-servers" className={cn("space-y-4", className)}>
       <ServersFrame catalog={catalog} readOnlyHint={readOnly?.hint} onDiscover={discoverAgentServers && (() => { if (discOpen) { void discQ.refetch(); } else { setDiscOpen(true); } })} onImport={() => { importM.reset(); setImportOpen(true); }} onAdd={() => { setDialogError(null); setDialog({ mode: "create" }); }}>
       {attention.length > 0 && <div className="space-y-2 rounded-lg border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning)/0.06)] p-3">
         <div className="flex items-center gap-2 text-sm font-medium"><AlertTriangle className="size-4 text-[hsl(var(--warning-text))]" aria-hidden="true" /><h3>{t("settings.mcpServers.attentionTitle")}</h3></div>

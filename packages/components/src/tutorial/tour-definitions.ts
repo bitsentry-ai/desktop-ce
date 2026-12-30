@@ -3,12 +3,17 @@ import { z } from "zod";
 
 export const tourIdSchema = z.enum([
   "main",
-  "incidents",
-  "runbooks",
-  "results",
+  "codingAgents",
   "settings",
+  "shortcuts",
+  "usage",
+  "incidents",
+  "results",
+  "runbooks",
   "runbookCreation",
+  "connectors",
   "dataSources",
+  "mcp",
 ]);
 
 export type TourId = z.infer<typeof tourIdSchema>;
@@ -32,441 +37,149 @@ function tourEl(attr: string): () => Element {
   return () => document.querySelector(`[data-tour="${attr}"]`) ?? document.body;
 }
 
-function intro(t: Translate, titleKey: string, descKey: string): DriveStep {
-  return { popover: { title: t(titleKey), description: t(descKey) } };
+interface StepHooks {
+  onHighlightStarted?: () => void;
+  drawBeforeNext?: () => void;
+}
+type StepSpec = readonly [key: string, element?: DriveStep["element"], side?: Side, align?: Align, hooks?: StepHooks];
+
+function buildSteps(t: Translate, tour: TourId, specs: readonly StepSpec[]): DriveStep[] {
+  return specs.map(([key, element, side, align, hooks]) => {
+    const title = t(`common.tours.${tour}.title.${key}`);
+    const description = t(`common.tours.${tour}.description.${key}`);
+    if (element === undefined) return { popover: { title, description } };
+    const popover: Popover = { title, description, side: side ?? "bottom", align: align ?? "start" };
+    const drawBeforeNext = hooks?.drawBeforeNext;
+    if (drawBeforeNext !== undefined) popover.onNextClick = (_element, _step, { driver }) => { drawBeforeNext(); setTimeout(() => { driver.moveNext(); }, 0); };
+    return { element, popover, onHighlightStarted: hooks?.onHighlightStarted };
+  });
 }
 
-function step(
-  t: Translate,
-  element: DriveStep["element"],
-  titleKey: string,
-  descKey: string,
-  side: Side,
-  align: Align,
-  extra?: Partial<DriveStep>,
-): DriveStep {
-  return {
-    element,
-    popover: { title: t(titleKey), description: t(descKey), side, align },
-    ...extra,
+function settingsLinkOrItsMenuWhenHidden(section: string): () => Element {
+  return () => {
+    const link = document.querySelector(`a[href="/app-settings#${section}"]`);
+    if (link === null) return document.body;
+    if (link.getClientRects().length > 0) return link;
+    return link.closest("nav") ?? link;
   };
 }
 
+const openArtifacts = () => {
+  const btn = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-btn"]');
+  const rail = document.querySelector('[data-tour="incidents-artifacts-rail"]');
+  if (btn && rail && !rail.classList.contains("translate-x-0")) btn.click();
+};
+const openFirstStep = () => { document.querySelector<HTMLElement>('[data-tour="runbooks-first-action"]')?.click(); };
+
+/** The Desktop tours. Those with a `/tour/` route run on a demo page; the others run on the real screen and leave out steps whose target is not there. */
 export function getTours(t: Translate): Record<TourId, TourDefinition> {
+  const tour = (id: TourId, specs: readonly StepSpec[], options: Pick<TourDefinition, "route" | "returnRoute"> = {}): TourDefinition => ({
+    id,
+    label: t(`common.tours.${id}.label`),
+    steps: buildSteps(t, id, specs),
+    skipMissingTargets: options.route?.startsWith("/tour/") !== true,
+    ...options,
+  });
   return {
-    main: {
-      id: "main",
-      label: t("common.tours.main.label.platformTour"),
-      steps: [
-        intro(
-          t,
-          "common.tours.main.title.welcomeToBitSentry",
-          "common.tours.main.description.bitSentryIsAnOnCallWorkspaceForResolvingProduction",
-        ),
-        step(
-          t,
-          '[data-tour="nav-incidents"]',
-          "common.tours.main.title.incidents",
-          "common.tours.main.description.resolveALiveIncidentWithAnAIAgentDescribeWhatSHapp",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          '[data-tour="nav-runbooks"]',
-          "common.tours.main.title.runbooks",
-          "common.tours.main.description.buildDeterministicRunbooksShellCommandsAIPromptsHT",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          '[data-tour="nav-results"]',
-          "common.tours.main.title.results",
-          "common.tours.main.description.everyRunbookExecutionIsCapturedHereWithPerStepStat",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          () =>
-            document.querySelector('[data-tour="nav-app-settings"]') ??
-            document.querySelector('[data-tour="nav-settings"]') ??
-            document.querySelector('[data-tour="nav-profile"]') ??
-            document.body,
-          "common.tours.main.title.settings",
-          "common.tours.main.description.connectLLMProvidersAttachCodeConnectorSources",
-          "right",
-          "start",
-        ),
-        intro(
-          t,
-          "common.tours.main.title.youReAllSet",
-          "common.tours.main.description.replayThisTourAnytimeFromTheHelpSectionInSettings.",
-        ),
-      ],
-    },
-
-    incidents: {
-      id: "incidents",
-      label: t("common.tours.incidents.label.incidentsTour"),
-      route: "/tour/incidents",
-      steps: [
-        intro(
-          t,
-          "common.tours.incidents.title.welcomeToIncidents",
-          "common.tours.incidents.description.resolveAProductionIncidentWithAnAIAgentEachInciden",
-        ),
-        step(
-          t,
-          tourEl("incidents-composer"),
-          "common.tours.incidents.title.messageComposer",
-          "common.tours.incidents.description.describeTheIncidentHereUseTheMenuToAttachImagesOrT",
-          "top",
-          "center",
-        ),
-        step(
-          t,
-          tourEl("incidents-model-picker"),
-          "common.tours.incidents.title.modelPicker",
-          "common.tours.incidents.description.chooseWhichLLMProviderAndModelPowersTheInvestigati",
-          "top",
-          "end",
-        ),
-        step(
-          t,
-          tourEl("incidents-send-btn"),
-          "common.tours.incidents.title.sendMessage",
-          "common.tours.incidents.description.sendYourMessageToStartOrContinueTheInvestigationYo",
-          "top",
-          "end",
-        ),
-        step(
-          t,
-          tourEl("incidents-artifacts-btn"),
-          "incidents.artifactsPanel.title",
-          "common.tours.incidents.description.whenTheAITriggersRunbooksDuringAnInvestigationThei",
-          "bottom",
-          "end",
-          {
-            onHighlightStarted: () => {
-              const btn = document.querySelector<HTMLElement>('[data-tour="incidents-artifacts-btn"]');
-              const rail = document.querySelector('[data-tour="incidents-artifacts-rail"]');
-              if (btn && rail && !rail.classList.contains("translate-x-0")) btn.click();
-            },
-          },
-        ),
-        step(
-          t,
-          tourEl("incidents-artifacts-detail"),
-          "common.tours.incidents.title.executionDetails",
-          "common.tours.incidents.description.seeLiveStepsExecutionParametersInputOutputAndError",
-          "left",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("incidents-new-btn"),
-          "common.tours.incidents.title.newIncident",
-          "common.tours.incidents.description.startANewAIAssistedInvestigationDescribeWhatSHappe",
-          "bottom",
-          "end",
-        ),
-      ],
-    },
-
-    runbooks: {
-      id: "runbooks",
-      label: t("common.tours.runbooks.label.runbooksTour"),
-      route: "/tour/runbooks",
-      steps: [
-        intro(
-          t,
-          "common.tours.runbooks.title.welcomeToRunbooks",
-          "common.tours.runbooks.description.runbooksAreDeterministicActionSequencesShellComman",
-        ),
-        step(
-          t,
-          tourEl("runbooks-editor-header"),
-          "common.tours.runbooks.title.runbookHeader",
-          "common.tours.runbooks.description.nameTheRunbookDescribeItsPurposeAndAccessTheMainCo",
-          "bottom",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("runbooks-actions-list"),
-          "common.tours.runbooks.title.actionSequence",
-          "common.tours.runbooks.description.actionsRunTopToBottomClickACardToExpandAndEditItDr",
-          "left",
-          "center",
-          {
-            onDeselected: () => {
-              document.querySelector<HTMLElement>('[data-tour="runbooks-first-action"]')?.click();
-            },
-          },
-        ),
-        step(
-          t,
-          tourEl("runbooks-action-types"),
-          "common.tours.runbooks.title.actionTypes",
-          "common.tours.runbooks.description.eachActionHasATypeShellTerminalCommandsAILLMPrompt",
-          "bottom",
-          "center",
-        ),
-        step(
-          t,
-          tourEl("runbooks-run-btn"),
-          "common.tours.runbooks.title.runRunbook",
-          "common.tours.runbooks.description.executeTheRunbookActionsRunInSequenceAndResultsAre",
-          "bottom",
-          "end",
-        ),
-        step(
-          t,
-          tourEl("runbooks-history-btn"),
-          "common.tours.runbooks.title.executionHistory",
-          "common.tours.runbooks.description.viewPastExecutionResultsForThisRunbook.",
-          "bottom",
-          "end",
-        ),
-        step(
-          t,
-          tourEl("runbooks-new-btn"),
-          "common.tours.runbooks.title.createRunbook",
-          "common.tours.runbooks.description.startAFreshRunbookWithoutLeavingTheRunbooksPage.",
-          "bottom",
-          "end",
-        ),
-      ],
-    },
-
-    results: {
-      id: "results",
-      label: t("common.tours.results.label.resultsTour"),
-      route: "/tour/results",
-      steps: [
-        intro(
-          t,
-          "common.tours.results.title.welcomeToResults",
-          "common.tours.results.description.everyRunbookExecutionLandsHereWithFullStepByStepOu",
-        ),
-        step(
-          t,
-          tourEl("results-summary"),
-          "common.tours.results.title.summaryPanel",
-          "common.tours.results.description.showsTheRunbookNameStatusCompletedStepsParametersA",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("results-steps"),
-          "common.tours.results.title.stepsPanel",
-          "common.tours.results.description.eachStepIsListedWithItsTypeShellAIHTTPExternalAndS",
-          "left",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("results-output"),
-          "common.tours.results.title.outputPanel",
-          "common.tours.results.description.viewTheSelectedStepSInputOutputAndAnyErrorsOutputR",
-          "left",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("results-runbooks-btn"),
-          "common.tours.results.title.goToRunbook",
-          "common.tours.results.description.jumpToTheSourceRunbookToEditOrReRunIt.",
-          "bottom",
-          "start",
-        ),
-        intro(
-          t,
-          "common.tours.results.title.thatSTheResultsPage",
-          "common.tours.results.description.everyExecutionIsCapturedForReviewReplayThisTourAny",
-        ),
-      ],
-    },
-
-    settings: {
-      id: "settings",
-      label: t("common.tours.settings.label.settingsTour"),
-      route: "/tour/settings",
-      returnRoute: "/app-settings",
-      steps: [
-        intro(
-          t,
-          "common.tours.settings.title.welcomeToSettings",
-          "common.tours.settings.description.settingsKeepBitSentry DesktopLocalFirst.",
-        ),
-        step(
-          t,
-          tourEl("settings-external-sources"),
-          "common.tours.settings.title.externalSources",
-          "common.tours.settings.description.connectExternalSourcesForRunbooks.",
-          "bottom",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("settings-global-variables"),
-          "common.tours.settings.title.globalVariables",
-          "common.tours.settings.description.storeReusableValuesAsGlobals.",
-          "bottom",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("settings-global-variable-reference"),
-          "common.tours.settings.title.globalReferences",
-          "common.tours.settings.description.referenceGlobalsFromRunbooks.",
-          "top",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("settings-coding-agents"),
-          "common.tours.settings.title.codingAgents",
-          "common.tours.settings.description.configureCodexAndClaudeCode.",
-          "bottom",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("settings-coding-agent-primary"),
-          "common.tours.settings.title.primaryCodingAgent",
-          "common.tours.settings.description.chooseTheDefaultCodingAgent.",
-          "left",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("settings-help"),
-          "common.tours.settings.title.help",
-          "common.tours.settings.description.replayToursFromHelp.",
-          "top",
-          "start",
-        ),
-      ],
-    },
-
-    runbookCreation: {
-      id: "runbookCreation",
-      label: t("common.tours.runbookCreation.label.runbookCreationTour"),
-      route: "/tour/runbook-creation",
-      returnRoute: "/runbooks",
-      steps: [
-        intro(
-          t,
-          "common.tours.runbookCreation.title.createARunbook",
-          "common.tours.runbookCreation.description.runbooksStartWithANameAndPurpose.",
-        ),
-        step(
-          t,
-          tourEl("runbook-create-header"),
-          "common.tours.runbookCreation.title.runbookDetails",
-          "common.tours.runbookCreation.description.nameAndDescribeTheRunbook.",
-          "bottom",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("runbook-create-action-type"),
-          "common.tours.runbookCreation.title.chooseActionType",
-          "common.tours.runbookCreation.description.actionsCanUseShellAIHTTPOrExternalSources.",
-          "bottom",
-          "center",
-        ),
-        step(
-          t,
-          tourEl("runbook-create-global-reference"),
-          "common.tours.runbookCreation.title.useGlobalVariables",
-          "common.tours.runbookCreation.description.insertGlobalsWithSyntax.",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("runbook-create-parameters"),
-          "common.tours.runbookCreation.title.runtimeParameters",
-          "common.tours.runbookCreation.description.parametersRemainRunSpecific.",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("runbook-create-run"),
-          "common.tours.runbookCreation.title.runTheRunbook",
-          "common.tours.runbookCreation.description.valuesResolveAtExecutionTime.",
-          "bottom",
-          "end",
-        ),
-      ],
-    },
-
-    dataSources: {
-      id: "dataSources",
-      label: t("common.tours.dataSources.label.externalSourcesTour"),
-      route: "/tour/data-sources",
-      returnRoute: "/app-settings",
-      steps: [
-        intro(
-          t,
-          "common.tours.dataSources.title.externalSources",
-          "common.tours.dataSources.description.externalSourcesFeedRunbooks",
-        ),
-        step(
-          t,
-          tourEl("data-sources-add-source"),
-          "common.tours.dataSources.title.addSource",
-          "common.tours.dataSources.description.startByAddingASource.",
-          "bottom",
-          "end",
-        ),
-        step(
-          t,
-          tourEl("data-sources-provider-picker"),
-          "common.tours.dataSources.title.chooseProvider",
-          "common.tours.dataSources.description.pickCodeConnectorSource.",
-          "bottom",
-          "center",
-        ),
-        step(
-          t,
-          tourEl("data-sources-credentials"),
-          "common.tours.dataSources.title.enterConnectionDetails",
-          "common.tours.dataSources.description.enterTokenOrgAndProjectDetails",
-          "left",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("data-sources-runbook-action-type"),
-          "common.tours.dataSources.title.useFromRunbook",
-          "common.tours.dataSources.description.chooseExternalSourceAction",
-          "bottom",
-          "center",
-        ),
-        step(
-          t,
-          tourEl("data-sources-runbook-selector"),
-          "common.tours.dataSources.title.selectTheSource",
-          "common.tours.dataSources.description.selectAConnectedSource.",
-          "right",
-          "start",
-        ),
-        step(
-          t,
-          tourEl("data-sources-runbook-query"),
-          "common.tours.dataSources.title.writeAQuery",
-          "common.tours.dataSources.description.queryCanUseGlobalsAndParameters.",
-          "right",
-          "start",
-        ),
-      ],
-    },
+    main: tour("main", [
+      ["welcome"],
+      ["incidents", tourEl("nav-incidents"), "right"],
+      ["runbooks", tourEl("nav-runbooks"), "right"],
+      ["connectors", tourEl("nav-connectors"), "right"],
+      ["results", tourEl("nav-results"), "right"],
+      ["usage", tourEl("nav-usage"), "right", "end"],
+      ["settings", tourEl("nav-app-settings"), "right", "end"],
+      ["allSet"],
+    ]),
+    codingAgents: tour("codingAgents", [
+      ["intro"],
+      ["account", tourEl("settings-coding-agent-account"), "left"],
+      ["runtime", tourEl("settings-coding-agent-runtime"), "left"],
+    ], { route: "/app-settings#coding-agents" }),
+    settings: tour("settings", [
+      ["intro"],
+      ["appearance", settingsLinkOrItsMenuWhenHidden("appearance"), "right"],
+      ["connectors", settingsLinkOrItsMenuWhenHidden("connectors"), "right"],
+      ["mcp", settingsLinkOrItsMenuWhenHidden("mcp-servers"), "right"],
+      ["globalVariables", settingsLinkOrItsMenuWhenHidden("global-variables"), "right"],
+      ["codingAgents", settingsLinkOrItsMenuWhenHidden("coding-agents"), "right"],
+      ["help", settingsLinkOrItsMenuWhenHidden("help"), "right"],
+      ["telemetry", settingsLinkOrItsMenuWhenHidden("telemetry"), "right"],
+    ], { route: "/app-settings#help" }),
+    shortcuts: tour("shortcuts", [
+      ["search", tourEl("nav-search"), "right"],
+      ["keys", () => document.querySelector("#shortcuts") ?? document.body, "left"],
+    ], { route: "/app-settings#shortcuts" }),
+    usage: tour("usage", [
+      ["intro"],
+      ["turnOn", tourEl("usage-first-run"), "top", "center"],
+      ["view", tourEl("usage-view"), "bottom", "end"],
+      ["range", tourEl("usage-range"), "bottom", "end"],
+      ["agents", tourEl("usage-agents"), "right"],
+      ["breakdown", tourEl("usage-breakdown"), "top"],
+      ["sidebar", tourEl("nav-usage"), "right", "end"],
+    ], { route: "/usage" }),
+    incidents: tour("incidents", [
+      ["intro"],
+      ["composer", tourEl("incidents-composer"), "top", "center"],
+      ["model", tourEl("incidents-model-picker"), "top"],
+      ["access", tourEl("incidents-access-mode"), "top"],
+      ["send", tourEl("incidents-send-btn"), "top", "end"],
+      ["artifacts", tourEl("incidents-artifacts-btn"), "bottom", "end", { onHighlightStarted: openArtifacts }],
+      ["details", tourEl("incidents-artifacts-detail"), "left"],
+      ["history", tourEl("incidents-history-btn"), "bottom", "end"],
+      ["new", tourEl("incidents-new-btn"), "bottom", "end"],
+    ], { route: "/tour/incidents" }),
+    results: tour("results", [
+      ["intro"],
+      ["summary", tourEl("results-summary"), "right"],
+      ["steps", tourEl("results-steps"), "left"],
+      ["output", tourEl("results-output"), "left"],
+      ["openRunbook", tourEl("results-runbooks-btn")],
+      ["end"],
+    ], { route: "/tour/results" }),
+    runbooks: tour("runbooks", [
+      ["intro"],
+      ["header", tourEl("runbooks-editor-header")],
+      ["steps", tourEl("runbooks-actions-list"), "left", "center", { drawBeforeNext: openFirstStep }],
+      ["stepTypes", tourEl("runbooks-action-types"), "bottom", "center"],
+      ["run", tourEl("runbooks-run-btn"), "bottom", "end"],
+      ["history", tourEl("runbooks-history-btn"), "bottom", "end"],
+      ["more", tourEl("runbooks-more-btn"), "bottom", "end"],
+      ["newRunbook", tourEl("runbooks-new-btn"), "bottom", "end"],
+    ], { route: "/tour/runbooks" }),
+    runbookCreation: tour("runbookCreation", [
+      ["intro"],
+      ["details", tourEl("runbook-create-header")],
+      ["stepType", tourEl("runbook-create-action-type"), "bottom", "center"],
+      ["globals", tourEl("runbook-create-global-reference"), "right"],
+      ["parameters", tourEl("runbook-create-parameters"), "right"],
+      ["run", tourEl("runbook-create-run"), "bottom", "end"],
+    ], { route: "/tour/runbook-creation", returnRoute: "/runbooks" }),
+    connectors: tour("connectors", [
+      ["intro"],
+      ["connections", tourEl("connectors-list")],
+      ["connect", tourEl("connectors-catalog"), "top"],
+      ["install", tourEl("connectors-install"), "top", "center"],
+    ], { route: "/connectors" }),
+    dataSources: tour("dataSources", [
+      ["intro"],
+      ["install", tourEl("data-sources-install-connector"), "bottom", "end"],
+      ["addSource", tourEl("data-sources-add-source"), "bottom", "end"],
+      ["connector", tourEl("data-sources-provider-picker"), "bottom", "center"],
+      ["details", tourEl("data-sources-credentials"), "left"],
+      ["useFromRunbook", tourEl("data-sources-runbook-action-type"), "bottom", "center"],
+      ["source", tourEl("data-sources-runbook-selector"), "right"],
+      ["query", tourEl("data-sources-runbook-query"), "right"],
+    ], { route: "/tour/data-sources", returnRoute: "/app-settings#connectors" }),
+    mcp: tour("mcp", [
+      ["intro"],
+      ["add", tourEl("mcp-add-server"), "bottom", "end"],
+      ["server", tourEl("mcp-server"), "top"],
+      ["access", tourEl("mcp-access"), "top"],
+      ["port", tourEl("mcp-access-port"), "top"],
+      ["createKey", tourEl("mcp-access-create"), "top"],
+      ["keys", tourEl("mcp-access-keys"), "top"],
+    ], { route: "/app-settings#mcp-servers" }),
   };
 }

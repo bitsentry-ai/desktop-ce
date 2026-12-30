@@ -19,6 +19,7 @@ import {
 import { Label } from "@bitsentry-ce/components/ui/label";
 import { Textarea } from "@bitsentry-ce/components/ui/textarea";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { isTourActive } from "../tutorial/useTour";
 
 const FEEDBACK_STATE_KEY = "bitsentry.analytics.betaFeedbackState";
 
@@ -205,7 +206,7 @@ export function publishRunbookTerminalAnalytics(summary: JsonInputObject): void 
   const detail = readTerminalAnalyticsDetail(summary);
   if (detail === null || detail.status !== "completed") return;
   const state = updateStateForExecution(detail);
-  if (prompt !== null) return;
+  if (prompt !== null || isTourActive()) return;
   let kind: PromptKind;
   if (!state.firstInvestigationPromptResolved) kind = "first_investigation";
   else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";

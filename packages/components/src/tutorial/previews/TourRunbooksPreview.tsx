@@ -1,11 +1,10 @@
 // i18n-ignore-file -- scripted demo content for product tour preview
 import { Fragment, useState } from "react";
-import { Download, GripVertical, History, Play, SquarePen, Trash2 } from "lucide-react";
+import { GripVertical, History, MoreHorizontal, Play, SquarePen } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { getActionMeta, type SupportedActionType as ActionType } from "../../desktop/runbook/actionHelpers";
 import { PageShell } from "../../investigation/incidents/IncidentChrome";
-import { getTourActionMeta, TourActionTypeGrid, TourField } from "./TourPreviewShell";
-
-type ActionType = Parameters<typeof getTourActionMeta>[0];
+import { TourField, TourStepTypeChoices } from "./TourPreviewShell";
 
 const DEMO_ACTIONS: ReadonlyArray<{ id: string; type: ActionType; title: string; summary: string }> = [
   {
@@ -34,13 +33,6 @@ const DEMO_ACTIONS: ReadonlyArray<{ id: string; type: ActionType; title: string;
   },
 ];
 
-const FIELD_LABEL_KEYS: Record<ActionType, string> = {
-  shell: "common.tourRunbooksPreview.command",
-  llm: "common.tourRunbooksPreview.prompt",
-  http: "",
-  external_source: "common.tourRunbooksPreview.query",
-};
-
 export default function TourRunbooksPreview() {
   const { t } = useTranslation();
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -58,40 +50,34 @@ export default function TourRunbooksPreview() {
               Collect host evidence, check asset inventory, and summarize likely root cause.
             </div>
           </div>
-          <span className="shrink-0 text-xs text-muted-foreground">{DEMO_ACTIONS.length} actions</span>
-          <span className="hidden shrink-0 text-[11px] text-muted-foreground lg:block">
-            {t("common.tourRunbooksPreview.autoSavesOnBlurDone")}
-          </span>
+          <span className="shrink-0 text-xs text-muted-foreground">{t("runbooks.runbooks.actionCount", { count: DEMO_ACTIONS.length })}</span>
           <button
             data-tour="runbooks-history-btn"
+            aria-label={t("runbooks.runbook.viewRunbookResultHistory")}
             className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors"
           >
             <History size={13} />
           </button>
           <button
-            data-tour="runbooks-run-btn"
-            className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-          >
-            <Play size={13} />
-          </button>
-          <button
-            className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground"
-          >
-            <Trash2 size={13} />
-          </button>
-          <button
-            data-tour="runbooks-import-btn"
-            className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted transition-colors"
-          >
-            <Download size={12} />
-            {t("common.actions.import")}
-          </button>
-          <button
             data-tour="runbooks-new-btn"
-            className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted transition-colors"
+            aria-label={t("runbooks.runbook.newRunbook")}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors"
           >
-            <SquarePen size={12} />
-            {t("common.actions.new")}
+            <SquarePen size={13} />
+          </button>
+          <button
+            data-tour="runbooks-more-btn"
+            aria-label={t("runbooks.runbook.moreRunbookActions")}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors"
+          >
+            <MoreHorizontal size={13} />
+          </button>
+          <button
+            data-tour="runbooks-run-btn"
+            className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+          >
+            <Play size={12} className="fill-current" />
+            {t("runbooks.runbook.run")}
           </button>
         </div>
 
@@ -99,18 +85,18 @@ export default function TourRunbooksPreview() {
           <div data-tour="runbooks-actions-list" className="max-w-2xl">
             {DEMO_ACTIONS.map((action, index) => {
               const isExpanded = expandedId === action.id;
-              const { label, icon: Icon } = getTourActionMeta(action.type);
+              const { labelKey, fieldLabelKey, icon: Icon } = getActionMeta(action.type);
+              const label = t(labelKey);
               if (isExpanded) {
-                const labelKey = FIELD_LABEL_KEYS[action.type];
-                const fieldLabel = labelKey.length > 0 ? t(labelKey) : "URL";
+                const fieldLabel = t(fieldLabelKey);
                 return (
                   <div
                     key={action.id}
                     data-tour="runbooks-action-card"
                     className="rounded-xl border border-primary/40 bg-card px-4 py-4 space-y-3 shadow-sm"
                   >
-                    <TourActionTypeGrid selected={action.type} dataTour="runbooks-action-types" compact />
-                    <TourField label={t("common.tourRunbooksPreview.title")} value={action.title} muted />
+                    <TourStepTypeChoices selected={action.type} />
+                    <TourField label={t("runbooks.runbook.title")} value={action.title} muted />
                     <div>
                       <label
                         className="mb-1.5 block text-[10px] font-medium uppercase tracking-wide text-muted-foreground"

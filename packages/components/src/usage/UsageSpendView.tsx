@@ -131,7 +131,7 @@ function SpendHeadline({ totals, rows, measure, formatters, onTurnOn, turningOn 
   let headline = formatters.tokens(totals.processedTokens);
   if (measure === "cost") headline = totals.costKnown ? formatters.usd(totals.costUsd) : t("usage.table.notPriced");
   return (
-    <div className="min-w-0">
+    <div data-tour="usage-agents" className="min-w-0">
       <div className="text-[32px] font-semibold leading-[38px] tracking-[-0.02em] tabular-nums" data-testid="usage-headline">
         {headline}
       </div>
@@ -403,7 +403,7 @@ export function UsageSpendView({ summary, measure, rangeLabel, onTurnOn, turning
         <>
           <SpendTiles totals={totals} formatters={formatters} />
           <TypeSplit totals={totals} measure={measure} formatters={formatters} />
-          <section className="mt-6" aria-labelledby="usage-breakdown">
+          <section data-tour="usage-breakdown" className="mt-6" aria-labelledby="usage-breakdown">
             <div className="flex items-center gap-3">
               <h2 id="usage-breakdown" className={cn(SECTION_TITLE_CLASS, "flex-1")}>
                 {t("usage.breakdown.title")}

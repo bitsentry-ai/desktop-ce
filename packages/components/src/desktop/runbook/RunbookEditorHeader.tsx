@@ -193,7 +193,7 @@ function RunbookOverflowMenu({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label={label} className={RUNBOOK_ICON_BUTTON_CLASS}>
+            <button type="button" aria-label={label} data-tour="runbooks-more-btn" className={RUNBOOK_ICON_BUTTON_CLASS}>
               <MoreHorizontal size={15} aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>

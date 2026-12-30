@@ -21,6 +21,7 @@ export function UsageFirstRun({ onTurnOn, busy, canTurnOn, includesOpenCode, err
   return (
     <section
       aria-labelledby="usage-first-run-title"
+      data-tour="usage-first-run"
       className={cn(EMPTY_PANEL_CLASS, "mt-5 flex flex-col items-center px-6 text-center")}
     >
       <span className="mb-3 flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground" aria-hidden="true">

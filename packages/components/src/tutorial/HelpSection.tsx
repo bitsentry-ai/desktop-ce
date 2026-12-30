@@ -65,9 +65,10 @@ interface HelpSectionProps {
 // Display order is decoupled from the tours record so reordering these lists
 // doesn't require touching tour-definitions, and adding a new tour doesn't
 // silently slot it in wherever Object.keys happens to put it.
-const GETTING_STARTED: readonly TourId[] = [tourIdSchema.enum.main, tourIdSchema.enum.settings];
+const GETTING_STARTED: readonly TourId[] = [tourIdSchema.enum.main, "codingAgents", "settings", "shortcuts", "usage"];
 const INVESTIGATE_TOURS: readonly TourId[] = ["incidents", "results"];
-const AUTOMATE_TOURS: readonly TourId[] = ["runbooks", "runbookCreation", "dataSources"];
+const AUTOMATE_TOURS: readonly TourId[] = ["runbooks", "runbookCreation"];
+const CONNECT_TOURS: readonly TourId[] = ["connectors", "dataSources", "mcp"];
 
 function desktopTourGroups(t: ReturnType<typeof useTranslation>["t"]): HelpTourGroup[] {
   const tours = getTours(t);
@@ -76,6 +77,7 @@ function desktopTourGroups(t: ReturnType<typeof useTranslation>["t"]): HelpTourG
     { id: "getting-started", title: t("common.helpSection.gettingStarted"), tours: pick(GETTING_STARTED) },
     { id: "investigate", title: t("common.helpSection.investigate"), tours: pick(INVESTIGATE_TOURS) },
     { id: "automate", title: t("common.helpSection.automate"), tours: pick(AUTOMATE_TOURS) },
+    { id: "connect", title: t("common.helpSection.connect"), tours: pick(CONNECT_TOURS) },
   ];
 }
 

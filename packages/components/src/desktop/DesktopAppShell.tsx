@@ -23,13 +23,18 @@ const DesktopConnectorsPage = lazy(() =>
   Promise.all([import('./DesktopConnectorsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
 )
 const TourIncidentsPreview = lazy(() => import('../tutorial/previews/TourIncidentsPreview'))
-const TourRunbooksPreview = lazy(() => import('../tutorial/previews/TourRunbooksPreview'))
+const TourRunbooksPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourRunbooksPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
 const TourResultsPreview = lazy(() =>
   Promise.all([import('../tutorial/previews/TourResultsPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
 )
-const TourSettingsPreview = lazy(() => import('../tutorial/previews/TourSettingsPreview'))
-const TourRunbookCreationPreview = lazy(() => import('../tutorial/previews/TourRunbookCreationPreview'))
-const TourDataSourcesPreview = lazy(() => import('../tutorial/previews/TourDataSourcesPreview'))
+const TourRunbookCreationPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourRunbookCreationPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
+const TourDataSourcesPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourDataSourcesPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
 
 type DesktopAppShellProps = {
   AppSettingsPage: ComponentType
@@ -68,7 +73,6 @@ export function DesktopAppShell({
 
             {includeExtendedTourRoutes && (
               <>
-                <Route path="/tour/settings" element={<TourSettingsPreview />} />
                 <Route
                   path="/tour/runbook-creation"
                   element={<TourRunbookCreationPreview />}

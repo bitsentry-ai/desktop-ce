@@ -552,7 +552,7 @@ function ProviderDetail({
           </>
         }
       />
-      <SettingsDetailGroup title={t('settings.codingAgents.account')}>
+      <SettingsDetailGroup title={t('settings.codingAgents.account')} tourId="settings-coding-agent-account">
         {accountSlot.available && (
           <CodingAgentAccountRow
             agent={agent}
@@ -593,7 +593,7 @@ function ProviderDetail({
           )}
         </SettingsDetailRow>
       </SettingsDetailGroup>
-      <SettingsDetailGroup title={t('settings.codingAgents.runtime')}>
+      <SettingsDetailGroup title={t('settings.codingAgents.runtime')} tourId="settings-coding-agent-runtime">
         <ProviderBinaryRow
           agent={agent}
           state={state}
