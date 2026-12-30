@@ -221,7 +221,6 @@ describe("RunbookActionList render outcomes", () => {
         )}
         renderEmpty={() => null}
         typeOptions={[]}
-        connectors={[]}
         onRequestAdd={() => true}
         onAddActionAt={() => undefined}
         t={(key) => Object.entries(translations).find(([name]) => name === key)?.[1] ?? key}

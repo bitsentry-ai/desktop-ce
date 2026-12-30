@@ -362,7 +362,6 @@ export function RunbookEditorView({
               );
             }}
             typeOptions={typeOptions}
-            connectors={connectorDescriptors}
             onRequestAdd={onRequestAddAction}
             onAddActionAt={onAddActionAt}
             t={t}
