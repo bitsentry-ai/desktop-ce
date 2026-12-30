@@ -82,7 +82,7 @@ describe('Desktop Connectors page', () => {
   it('manages connections through the local connector services', async () => {
     renderAt('/connectors', <DesktopConnectorsPage />, [itopLike])
 
-    fireEvent.click(await screen.findByRole('button', { name: 'settings.connectorConnections.addHeading' }))
+    fireEvent.click((await screen.findAllByRole('button', { name: 'settings.connectorConnections.connectTo' }))[0])
     expect(await screen.findByLabelText('Instance URL')).toBeTruthy()
     expect(screen.getByLabelText('settings.connectorConnections.connector').textContent).toBe('Acme tickets')
   })

@@ -413,5 +413,12 @@
   "settings.connectorConnections.advanced": "Advanced",
   "settings.connectorsEmpty.hint": "Install or enable a connector that declares an error source.",
   "settings.sectionNav.label": "Section",
-  "settings.connectorsEmpty.availableSources": "Available connector-backed sources: {{sources}}."
+  "settings.connectorsEmpty.availableSources": "Available connector-backed sources: {{sources}}.",
+  "settings.connectorConnections.catalogTitle": "Connectors",
+  "settings.connectorConnections.catalogHint": "BitSentry runs these itself",
+  "settings.connectorConnections.connect": "Connect",
+  "settings.connectorConnections.connectTo": "Connect {{name}}",
+  "settings.mcpServers.catalogHint": "The server decides which tools exist",
+  "settings.mcpServers.ownServer": "Your own server",
+  "settings.mcpServers.ownServerHint": "Add a URL or paste JSON"
 }

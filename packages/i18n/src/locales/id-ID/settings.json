@@ -413,5 +413,12 @@
   "settings.connectorConnections.advanced": "Lanjutan",
   "settings.connectorsEmpty.hint": "Pasang atau aktifkan konektor yang mendeklarasikan sumber error.",
   "settings.sectionNav.label": "Bagian",
-  "settings.connectorsEmpty.availableSources": "Sumber berbasis konektor yang tersedia: {{sources}}."
+  "settings.connectorsEmpty.availableSources": "Sumber berbasis konektor yang tersedia: {{sources}}.",
+  "settings.connectorConnections.catalogTitle": "Konektor",
+  "settings.connectorConnections.catalogHint": "BitSentry menjalankannya sendiri",
+  "settings.connectorConnections.connect": "Hubungkan",
+  "settings.connectorConnections.connectTo": "Hubungkan {{name}}",
+  "settings.mcpServers.catalogHint": "Server yang menentukan alat yang tersedia",
+  "settings.mcpServers.ownServer": "Server Anda sendiri",
+  "settings.mcpServers.ownServerHint": "Tambahkan URL atau tempel JSON"
 }

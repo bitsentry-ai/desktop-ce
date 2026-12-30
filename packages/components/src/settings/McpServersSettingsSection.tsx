@@ -5,6 +5,7 @@ import { DEFAULT_MCP_TOOL_POLICY, mcpServerNameSchema, parseCredentialDestinatio
 import { useTranslation } from "@bitsentry-ce/i18n";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { useToast } from "../hooks/use-toast";
+import { CatalogRow, CatalogSection } from "../connectors/ConnectorCatalog";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { FetchErrorState } from "../runbook/results/ResultsStates";
@@ -35,6 +36,8 @@ export interface McpServersSettingsSectionProps<Item extends McpServerListItem =
   id?: string; className?: string; client: McpServersClientPort<Item>; onOpenExternalUrl?: (url: string) => void;
   /** Leaves out the page title when the page around this section already shows one. */
   hideTitle?: boolean;
+  /** Draws the section as a part of the connector catalog: a heading that says how MCP servers run, the servers, then a row that adds one. */
+  catalog?: boolean;
   formOptions?: McpServerFormOptions;
   /** Set for a user who may look but not change anything; the texts say why. */
   readOnly?: { hint: string; tooltip: string };
@@ -173,8 +176,36 @@ function ServerRow({ server, listTools, hasSignIn, busy, readOnlyTooltip, toolsH
     </div>
   );
 }
+function NoServers({ hidden }: { hidden: boolean }) {
+  const { t } = useTranslation();
+  if (hidden) return null;
+  return <SettingsEmptyState icon={Server} title={t("settings.mcpServers.emptyTitle")} description={t("settings.mcpServers.emptyDescription")} />;
+}
+/** What stands around the server lists: the settings header with its buttons, or a part of the connector catalog whose last row adds a server. */
+function ServersFrame({ catalog, hideTitle, readOnlyHint, onDiscover, onImport, onAdd, children }: { catalog: boolean; hideTitle: boolean; readOnlyHint: string | undefined; onDiscover: (() => void) | undefined; onImport: () => void; onAdd: () => void; children: ReactNode }) {
+  const { t } = useTranslation();
+  const hint = readOnlyHint !== undefined && <p className="mt-1 text-xs text-muted-foreground">{readOnlyHint}</p>;
+  const buttons = readOnlyHint === undefined && <>
+    {onDiscover && <Button type="button" variant="outline" size="sm" onClick={onDiscover}><Search className="size-3.5" aria-hidden="true" />{t("settings.mcpServers.discover")}</Button>}
+    <Button type="button" variant="outline" size="sm" onClick={onImport}><FileJson className="size-3.5" aria-hidden="true" />{t("settings.mcpServers.importJson")}</Button>
+    <Button type="button" variant={catalog ? "outline" : "default"} size="sm" onClick={onAdd}><Plus className="size-3.5" aria-hidden="true" />{t("settings.mcpServers.addServer")}</Button>
+  </>;
+  if (catalog) {
+    return <CatalogSection icon={Server} title={t("settings.mcpServers.title")} hint={t("settings.mcpServers.catalogHint")}><div className="space-y-3">
+      {hint}{children}
+      {buttons && <ul><CatalogRow glyph={<Plus />} name={t("settings.mcpServers.ownServer")} description={t("settings.mcpServers.ownServerHint")}>{buttons}</CatalogRow></ul>}
+    </div></CatalogSection>;
+  }
+  return <>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">{!hideTitle && <h2 className={settingsPageTitleClass}>{t("settings.mcpServers.title")}</h2>}<p className={cn("mt-1", settingsDescriptionClass)}>{t("settings.mcpServers.description")}</p>{hint}</div>
+      {buttons && <div className="flex flex-wrap gap-2">{buttons}</div>}
+    </div>
+    {children}
+  </>;
+}
 /** Settings section for MCP servers. The client decides whether it offers sign-in and agent discovery. */
-export function McpServersSettingsSection<Item extends McpServerListItem>({ id = "mcp-servers", className, client, onOpenExternalUrl, hideTitle = false, formOptions = DESKTOP_MCP_FORM_OPTIONS, readOnly, toolsHint, renderToolPolicy }: McpServersSettingsSectionProps<Item>) {
+export function McpServersSettingsSection<Item extends McpServerListItem>({ id = "mcp-servers", className, client, onOpenExternalUrl, hideTitle = false, catalog = false, formOptions = DESKTOP_MCP_FORM_OPTIONS, readOnly, toolsHint, renderToolPolicy }: McpServersSettingsSectionProps<Item>) {
   const { t } = useTranslation(); const { toast } = useToast(); const qc = useQueryClient();
   const [dialog, setDialog] = useState<DialogState | null>(null); const [dialogError, setDialogError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false); const [discOpen, setDiscOpen] = useState(false);
@@ -217,7 +248,7 @@ export function McpServersSettingsSection<Item extends McpServerListItem>({ id =
   let body: ReactNode;
   if (serversQ.isLoading) { body = <div className="rounded-lg border border-border bg-card px-4 py-6 text-sm text-muted-foreground">{t("settings.mcpServers.loading")}</div>; }
   else if (serversQ.isLoadingError) { body = <FetchErrorState title={t("settings.mcpServers.loadFailed")} error={serversQ.error} onRetry={() => { void serversQ.refetch(); }} />; }
-  else if (servers.length === 0) { body = <SettingsEmptyState icon={Server} title={t("settings.mcpServers.emptyTitle")} description={t("settings.mcpServers.emptyDescription")} />; }
+  else if (servers.length === 0) { body = <NoServers hidden={catalog} />; }
   else {
     body = <div className="@container overflow-hidden rounded-lg border border-border bg-card"><div className="grid grid-cols-1 @[680px]:grid-cols-[minmax(11rem,1.2fr)_minmax(10rem,1.5fr)_auto_auto]">
       <div className="hidden border-b border-border bg-muted/40 px-4 py-2 text-xs font-medium text-muted-foreground @[680px]:col-span-full @[680px]:grid @[680px]:grid-cols-subgrid"><span>{t("settings.mcpServers.colServer")}</span><span>{t("settings.mcpServers.colTarget")}</span><span>{t("settings.mcpServers.colStatus")}</span><span className="text-right">{t("settings.mcpServers.colActions")}</span></div>
@@ -226,14 +257,7 @@ export function McpServersSettingsSection<Item extends McpServerListItem>({ id =
   }
   return (
     <TooltipProvider><section id={id} className={cn("space-y-4", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">{!hideTitle && <h2 className={settingsPageTitleClass}>{t("settings.mcpServers.title")}</h2>}<p className={cn("mt-1", settingsDescriptionClass)}>{t("settings.mcpServers.description")}</p>{readOnly && <p className="mt-1 text-xs text-muted-foreground">{readOnly.hint}</p>}</div>
-        {!readOnly && <div className="flex flex-wrap gap-2">
-          {discoverAgentServers && <Button type="button" variant="outline" size="sm" onClick={() => { if (discOpen) { void discQ.refetch(); } else { setDiscOpen(true); } }}><Search className="size-3.5" aria-hidden="true" />{t("settings.mcpServers.discover")}</Button>}
-          <Button type="button" variant="outline" size="sm" onClick={() => { importM.reset(); setImportOpen(true); }}><FileJson className="size-3.5" aria-hidden="true" />{t("settings.mcpServers.importJson")}</Button>
-          <Button type="button" size="sm" onClick={() => { setDialogError(null); setDialog({ mode: "create" }); }}><Plus className="size-3.5" aria-hidden="true" />{t("settings.mcpServers.addServer")}</Button>
-        </div>}
-      </div>
+      <ServersFrame catalog={catalog} hideTitle={hideTitle} readOnlyHint={readOnly?.hint} onDiscover={discoverAgentServers && (() => { if (discOpen) { void discQ.refetch(); } else { setDiscOpen(true); } })} onImport={() => { importM.reset(); setImportOpen(true); }} onAdd={() => { setDialogError(null); setDialog({ mode: "create" }); }}>
       {attention.length > 0 && <div className="space-y-2 rounded-lg border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning)/0.06)] p-3">
         <div className="flex items-center gap-2 text-sm font-medium"><AlertTriangle className="size-4 text-[hsl(var(--warning-text))]" aria-hidden="true" /><h3>{t("settings.mcpServers.attentionTitle")}</h3></div>
         {attention.map((s) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2">
@@ -260,6 +284,7 @@ export function McpServersSettingsSection<Item extends McpServerListItem>({ id =
           </div>)}
         </div>}
       </div>}
+      </ServersFrame>
       <McpServerDialog open={dialog !== null} mode={dialog?.mode ?? "create"} server={dialog?.server} initialConfig={dialog?.initialConfig} options={formOptions} valuesToEnterHint={dialog?.valuesToEnterHint} isSaving={saveM.isPending} errorMessage={dialogError} onClose={() => { setDialog(null); setDialogError(null); }} onSave={(p) => { saveM.mutate(p); }} />
       <Dialog open={importOpen} onOpenChange={(n) => { if (!n && !importM.isPending) setImportOpen(false); }}><DialogContent className="sm:max-w-xl">{importOpen && <ImportJsonBody parse={formOptions.parseJsonImport} failure={importM.isError ? errText(importM.error, t("settings.mcpServers.actionFailed")) : null} isPending={importM.isPending} onClose={() => { setImportOpen(false); }} onImport={(v) => { importM.mutate(v); }} />}</DialogContent></Dialog>
       <Dialog open={oauth !== null} onOpenChange={(n) => { if (!n) setOauth(null); }}><DialogContent className="sm:max-w-lg">{oauth !== null && oauthClient && <OAuthDialogBody key={`${oauth.id}:${String(oauth.seq)}`} id={oauth.id} name={oauth.name} client={oauthClient} onOpenExternalUrl={onOpenExternalUrl} onSignedIn={() => { const name = markHiddenCharacters(oauth.name); setOauth(null); toast({ title: t("settings.mcpServers.toasts.signedIn", { name }) }); void invalidate(); }} onClose={() => { setOauth(null); }} />}</DialogContent></Dialog>

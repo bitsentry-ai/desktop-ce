@@ -1,7 +1,7 @@
 import { CE_QUERY_KEY_PREFIX } from "../services/ceQueryKeyPrefix";
 import type { JsonObject, JsonValue } from '../json.types'
 import type { ConnectorDescriptor } from "../services/contracts";
-import { ChevronRight, MoreHorizontal, Plug, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Plug, Trash2, Zap } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
@@ -18,6 +18,7 @@ import { EmptyState } from "../ui/empty-state";
 import { settingsDescriptionClass, settingsLabelClass, settingsSectionTitleClass } from "../settings/SettingsRow";
 import { cn } from "../lib/utils";
 import { markHiddenCharacters } from "../lib/mark-hidden-characters";
+import { CatalogGrid, CatalogRow, CatalogSection } from "./ConnectorCatalog";
 
 /** How a host lists, saves and removes named connections. Desktop backs it with local IPC, the Dashboard with its API. */
 export interface ConnectorConnectionsPort {
@@ -109,10 +110,6 @@ interface ConnectionListProps {
   busy: boolean;
   onEdit: (row: ConnectorConnection) => void;
   onRemove: (row: ConnectorConnection) => void;
-  /** Opens the form for a new connection. */
-  onAdd: () => void;
-  /** Hides Add connection while the form is already open. */
-  formOpen: boolean;
 }
 
 function ConnectionService({ name }: { name: string | undefined }) {
@@ -147,18 +144,12 @@ function withoutWebScheme(target: string): string {
   return target.replace(/^https?:\/\//i, "").replace(/\/$/, "");
 }
 
-/** The saved connections, as plain rows above the form that adds one. */
-function ConnectionList({ titleId, rows, connectors, loaded, busy, onEdit, onRemove, onAdd, formOpen }: ConnectionListProps) {
+/** The saved connections, as plain rows above the catalog that adds one. */
+function ConnectionList({ titleId, rows, connectors, loaded, busy, onEdit, onRemove }: ConnectionListProps) {
   const { t } = useTranslation();
   return <section aria-labelledby={titleId}>
-    <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-      <h2 id={titleId} className={settingsSectionTitleClass}>{t("settings.connectorConnections.connectionsHeading")}</h2>
-      {!formOpen && <Button type="button" size="sm" className="shrink-0 gap-1.5 max-sm:h-11 max-sm:px-4" disabled={busy} onClick={onAdd}>
-        <Plus aria-hidden="true" className="size-3.5" />
-        {t("settings.connectorConnections.addHeading")}
-      </Button>}
-    </div>
-    {rows.length === 0 && loaded && !formOpen && <p className={settingsDescriptionClass}>{t("settings.connectorConnections.noConnections")}</p>}
+    <h2 id={titleId} className={cn(settingsSectionTitleClass, "pb-2")}>{t("settings.connectorConnections.connectionsHeading")}</h2>
+    {rows.length === 0 && loaded && <p className={settingsDescriptionClass}>{t("settings.connectorConnections.noConnections")}</p>}
     {rows.length > 0 && <ul className="divide-y divide-border">{rows.map((stored) => ({ stored, row: markHiddenCharacters(stored) })).map(({ stored, row }) => <li key={stored.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 items-center gap-2 text-sm font-medium leading-5 text-foreground">
@@ -392,7 +383,8 @@ export function ConnectorConnectionsPanel({ service, emptyAction, editConnection
     onEditConnectionChange?.(null);
   }
 
-  function openAdd() {
+  function openAdd(connectorId: string) {
+    setDraftConnectorId(connectorId);
     startDraft(null, true);
     setAddOpen(true);
     onEditConnectionChange?.(null);
@@ -438,8 +430,6 @@ export function ConnectorConnectionsPanel({ service, emptyAction, editConnection
       busy={busy}
       onEdit={editRow}
       onRemove={setRemoving}
-      onAdd={openAdd}
-      formOpen={formVisible && editingId === null}
     />}
     {removing !== null && <ConfirmDialog
       title={t("settings.connectorConnections.removeTitle", { name: markHiddenCharacters(removing.name) })}
@@ -452,6 +442,11 @@ export function ConnectorConnectionsPanel({ service, emptyAction, editConnection
     {noConnectors && <div className={cardClass}>
       <EmptyState icon={Plug} title={t("settings.connectorConnections.emptyTitle")} description={t("settings.connectorConnections.emptyDescription")} action={emptyAction} className="py-10" />
     </div>}
+    {!formVisible && connectors.length > 0 && <CatalogSection icon={Zap} title={t("settings.connectorConnections.catalogTitle")} hint={t("settings.connectorConnections.catalogHint")}>
+      <CatalogGrid>{connectors.map((item) => ({ item, name: markHiddenCharacters(item.name) })).map(({ item, name }) => <CatalogRow key={item.id} glyph={name.slice(0, 2)} name={name} description={markHiddenCharacters(item.description)}>
+        <Button type="button" size="sm" variant="outline" className="max-sm:h-11 max-sm:px-4" disabled={busy} aria-label={t("settings.connectorConnections.connectTo", { name })} onClick={() => { openAdd(item.id); }}>{t("settings.connectorConnections.connect")}</Button>
+      </CatalogRow>)}</CatalogGrid>
+    </CatalogSection>}
     {formVisible && <ConnectionDraftForm
       key={draft.id}
       connection={editing}
