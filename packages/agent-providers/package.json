@@ -1,6 +1,6 @@
 {
   "name": "@bitsentry-ce/agent-providers",
-  "version": "0.12.11",
+  "version": "0.12.12",
   "description": "Standalone, Effect-free Node.js SDK for driving local coding agents (ACP v1/v2, Codex app-server, Claude Code, OpenCode v1/v2, Antigravity ACP) with fingerprinted binary probing and idle-TTL process pooling.",
   "license": "Apache-2.0",
   "private": false,

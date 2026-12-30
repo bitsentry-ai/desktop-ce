@@ -2,7 +2,7 @@
 
 Every version below 1.0 is a beta. Each section covers one minor version up to its last patch, which is the one with a tag. See [Versions](README.md#versions) for the rule.
 
-## 0.12.11 - 2026-12-30
+## 0.12.12 - 2026-12-30
 
 Connectors and MCP.
 
@@ -14,6 +14,7 @@ Connectors and MCP.
 
 - **mcp:** Let desktop agents use your own mcp servers ([#509](https://github.com/bitsentry-ai/desktop-ce/pull/509))
 - **mcp:** Let other apps use bitsentry with a personal key ([#511](https://github.com/bitsentry-ai/desktop-ce/pull/511))
+- **connectors:** Show what can be connected as a catalog ([#518](https://github.com/bitsentry-ai/desktop-ce/pull/518))
 
 ### Fixed
 

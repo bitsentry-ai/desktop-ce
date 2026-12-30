@@ -1,6 +1,6 @@
 {
   "name": "@bitsentry-ce/desktop-workspace",
-  "version": "0.12.11",
+  "version": "0.12.12",
   "description": "BitSentry Desktop Community Edition - SSH runbooks for on-call engineers",
   "private": true,
   "packageManager": "pnpm@10.32.1",
