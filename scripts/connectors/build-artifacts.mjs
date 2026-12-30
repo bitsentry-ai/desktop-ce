@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, rename, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -16,6 +17,7 @@ const workspaceRoot = path.resolve(
 const connectorPackagesRoot = path.join(workspaceRoot, "packages", "connectors");
 const artifactRoot = path.join(workspaceRoot, "build", "connectors");
 const tempArtifactRoot = path.join(artifactRoot, ".tmp");
+const fromReleases = process.argv.includes("--from-releases");
 const {
   assertConnectorPersistenceContract,
   assertSupportedConnectorContractVersion,
@@ -57,20 +59,6 @@ function yamlString(value) {
   return JSON.stringify(value);
 }
 
-function artifactUrlFor(artifactName) {
-  const baseUrl = process.env.CONNECTOR_ARTIFACT_BASE_URL?.trim();
-  if (baseUrl === undefined || baseUrl.length === 0) {
-    return `./${artifactName}`;
-  }
-
-  const parsedBaseUrl = new URL(baseUrl);
-  if (parsedBaseUrl.protocol !== "https:") {
-    throw new Error("CONNECTOR_ARTIFACT_BASE_URL must use HTTPS.");
-  }
-
-  return `${baseUrl.replace(/\/+$/, "")}/${artifactName}`;
-}
-
 async function listConnectorPackageDirectories() {
   const entries = await readdir(connectorPackagesRoot, { withFileTypes: true });
   const directories = [];
@@ -95,13 +83,30 @@ async function listConnectorPackageDirectories() {
   return directories.sort((left, right) => left.localeCompare(right));
 }
 
-async function buildConnectorArtifact(connectorDirectory) {
-  const packageName = path.basename(connectorDirectory);
-  const tempArtifactPath = path.join(tempArtifactRoot, `${packageName}.connector.js`);
+async function downloadReleasedConnector(connectorDirectory, outfile) {
+  const name = path.basename(connectorDirectory);
+  const { version } = JSON.parse(await readFile(path.join(connectorDirectory, "package.json"), "utf8"));
+  const repositoryUrl = `https://github.com/bitsentry-ai/bitsentry-connector-${name}`;
+  const git = (...args) => execFileSync("git", args, { cwd: connectorDirectory, encoding: "utf8" }).trim();
+  const taggedCommit = git("ls-remote", repositoryUrl, `refs/tags/v${version}`, `refs/tags/v${version}^{}`)
+    .split("\n").at(-1).split("\t")[0];
+  if (taggedCommit !== git("rev-parse", "HEAD")) {
+    throw new Error(`Connector ${name} is not pinned to its release v${version}. Release it in its own repository first.`);
+  }
 
+  const artifactUrl = `${repositoryUrl}/releases/download/v${version}/${name}.connector.js`;
+  const response = await fetch(artifactUrl);
+  if (!response.ok) {
+    throw new Error(`Connector ${name} could not be downloaded from ${artifactUrl} (${String(response.status)}).`);
+  }
+  await writeFile(outfile, Buffer.from(await response.arrayBuffer()));
+  return artifactUrl;
+}
+
+async function bundleConnector(connectorDirectory, outfile) {
   await esbuild.build({
     entryPoints: [path.join(connectorDirectory, "src", "connector.ts")],
-    outfile: tempArtifactPath,
+    outfile,
     bundle: true,
     platform: "node",
     format: "cjs",
@@ -113,6 +118,14 @@ async function buildConnectorArtifact(connectorDirectory) {
     legalComments: "none",
     logLevel: "silent",
   });
+}
+
+async function buildConnectorArtifact(connectorDirectory) {
+  const packageName = path.basename(connectorDirectory);
+  const tempArtifactPath = path.join(tempArtifactRoot, `${packageName}.connector.js`);
+  const releaseUrl = fromReleases
+    ? await downloadReleasedConnector(connectorDirectory, tempArtifactPath)
+    : await bundleConnector(connectorDirectory, tempArtifactPath);
 
   const modulePath = require.resolve(tempArtifactPath);
   Reflect.deleteProperty(require.cache, modulePath);
@@ -131,7 +144,7 @@ async function buildConnectorArtifact(connectorDirectory) {
   return {
     connectorId,
     description,
-    artifactName,
+    artifactUrl: releaseUrl ?? `./${artifactName}`,
     sha256,
   };
 }
@@ -142,7 +155,7 @@ function renderIndex(entries) {
   for (const entry of entries) {
     lines.push(`  ${entry.connectorId}:`);
     lines.push(`    description: ${yamlString(entry.description)}`);
-    lines.push(`    artifactUrl: ${yamlString(artifactUrlFor(entry.artifactName))}`);
+    lines.push(`    artifactUrl: ${yamlString(entry.artifactUrl)}`);
     lines.push(`    sha256: ${yamlString(entry.sha256)}`);
   }
 

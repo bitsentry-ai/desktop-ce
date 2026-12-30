@@ -365,7 +365,7 @@ exports.connector = {
     ).rejects.toThrow('Remote connector artifacts')
   })
 
-  it('accepts artifacts from the approved Desktop CE GitHub release path', async () => {
+  it('accepts a connector file from the releases of its own repository', async () => {
     const tempRoot = await mkdtemp(path.join(tmpdir(), 'bitsentry-connector-cli-'))
     tempRoots.push(tempRoot)
 
@@ -377,7 +377,7 @@ exports.connector = {
     const sha256 = createHash('sha256').update(artifact).digest('hex')
     const indexUrl = 'https://downloads.bitsentry.ai/connectors/index.yaml'
     const artifactUrl =
-      'https://github.com/bitsentry-ai/desktop-ce/releases/download/connector-catalog/github-release-connector-test.connector.js'
+      'https://github.com/bitsentry-ai/bitsentry-connector-github-release-connector-test/releases/download/v1.0.0/github-release-connector-test.connector.js'
     const fetchMock = vi.fn((input: FetchInput) => {
       const url = input instanceof Request ? input.url : input.toString()
       if (url === indexUrl) {

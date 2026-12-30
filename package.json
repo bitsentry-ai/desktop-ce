@@ -1,6 +1,6 @@
 {
   "name": "@bitsentry-ce/desktop-workspace",
-  "version": "0.12.12",
+  "version": "0.12.14",
   "description": "BitSentry Desktop Community Edition - SSH runbooks for on-call engineers",
   "private": true,
   "packageManager": "pnpm@10.32.1",
@@ -28,7 +28,7 @@
     "connectors:build": "pnpm --filter @bitsentry/connector-sdk --filter @bitsentry-ce/core --filter './packages/connectors/*' run build && pnpm run connectors:standalone build && pnpm run connectors:build-artifacts",
     "connectors:build-artifacts": "node scripts/connectors/build-artifacts.mjs",
     "connectors:lint": "pnpm --filter './packages/connectors/*' lint && pnpm run connectors:standalone lint",
-    "connectors:publish-artifacts": "pnpm run connectors:build && node scripts/connectors/publish-artifacts.mjs",
+    "connectors:publish-artifacts": "node scripts/connectors/build-artifacts.mjs --from-releases && node scripts/connectors/publish-artifacts.mjs",
     "connectors:test": "pnpm --filter './packages/connectors/*' test && pnpm run connectors:standalone test",
     "core:test": "pnpm --filter @bitsentry-ce/core test",
     "desktop-cli:test": "pnpm --filter @bitsentry-ce/desktop-cli test",
