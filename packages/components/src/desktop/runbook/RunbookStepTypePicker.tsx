@@ -40,7 +40,7 @@ export function StepTypeChoices({ options, selected, onChoose, t }: StepTypeChoi
       type="button"
       aria-current={type === selected || undefined}
       onClick={() => { onChoose(type); }}
-      className={cn(CHIP_CLASS, "gap-2 px-3 text-foreground", type === selected ? "border-primary" : "border-border")}
+      className={cn(CHIP_CLASS, "gap-2 px-2.5 text-foreground", type === selected ? "border-primary" : "border-border")}
     >
       <Icon size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
       {label}
