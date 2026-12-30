@@ -97,7 +97,6 @@ export type RunbookExpandedActionCardShellProps = {
   titlePlaceholder?: string;
   canSaveAction: boolean;
   typeOptions: readonly StepTypeOption[];
-  connectors: readonly ConnectorDescriptor[];
   children: ReactNode;
   collapse: () => void;
   onActionChange: (action: RunbookActionRecord) => void;
@@ -245,7 +244,6 @@ export function RunbookExpandedActionCardShell({
   titlePlaceholder,
   canSaveAction,
   typeOptions,
-  connectors,
   children,
   collapse,
   onActionChange,
@@ -309,7 +307,6 @@ export function RunbookExpandedActionCardShell({
         {changingType && (
           <StepTypeChoices
             options={typeOptions}
-            connectors={connectors}
             selected={action.type}
             onChoose={(type) => {
               setChangingType(false);
@@ -400,7 +397,6 @@ export function RunbookExpandedActionCard({
       titlePlaceholder={t(titlePlaceholder)}
       canSaveAction={canSaveAction}
       typeOptions={typeOptions}
-      connectors={connectorDescriptors}
       collapse={onCollapse}
       onActionChange={onActionChange}
       onDeleteAction={onDeleteAction}
