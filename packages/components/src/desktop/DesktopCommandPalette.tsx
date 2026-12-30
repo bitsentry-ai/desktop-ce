@@ -2,7 +2,7 @@ import { CE_QUERY_KEY_PREFIX } from '../services/ceQueryKeyPrefix'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Gauge, BookOpen, ShieldAlert } from 'lucide-react'
+import { Gauge, BookOpen, MessageSquare } from 'lucide-react'
 import { useFormatters, useTranslation } from '@bitsentry-ce/i18n'
 import { useIncidentListStore } from '../investigation/incidents/incidentListStore'
 import { loadDesktopIncidentList } from '../investigation/incidents/incidentListPersistence'
@@ -127,7 +127,7 @@ function DesktopCommandPaletteHost() {
             id: incident.id,
             label: incident.title,
             hint: formatters.relativeTime(incident.createdAt),
-            icon: ShieldAlert,
+            icon: MessageSquare,
             run: () => {
               go(`/incidents?id=${incident.id}`)
             },
