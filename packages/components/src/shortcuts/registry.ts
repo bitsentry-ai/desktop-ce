@@ -3,10 +3,10 @@ import {
   BookOpen,
   FileText,
   Keyboard,
+  MessageSquare,
   Plug,
   Search,
   Settings,
-  ShieldAlert,
   SquarePen,
   SunMoon,
 } from "lucide-react";
@@ -80,7 +80,7 @@ interface NavigationEntry {
 }
 
 const NAVIGATION_ENTRIES: readonly NavigationEntry[] = [
-  { route: navigationRouteNameSchema.enum.incidents, labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: ShieldAlert },
+  { route: navigationRouteNameSchema.enum.incidents, labelKey: "common.shortcuts.commands.goToIncidents", key: "i", icon: MessageSquare },
   { route: navigationRouteNameSchema.enum.runbooks, labelKey: "common.shortcuts.commands.goToRunbooks", key: "r", icon: BookOpen },
   { route: navigationRouteNameSchema.enum.results, labelKey: "common.shortcuts.commands.goToResults", key: "e", icon: FileText },
   { route: navigationRouteNameSchema.enum.connectors, labelKey: "common.shortcuts.commands.goToConnectors", key: "n", icon: Plug },

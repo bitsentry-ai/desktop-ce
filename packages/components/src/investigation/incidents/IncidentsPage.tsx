@@ -19,7 +19,7 @@ import IncidentArtifactsDrawer from "../IncidentArtifactsDrawer";
 import { useIncidentArtifactsData } from "../IncidentArtifactsPanel";
 import { useArtifactsDrawerState } from "../artifacts-panel-state";
 import {
-  ShieldAlert,
+  MessageSquare,
   SquarePen,
   ArrowDown,
   X,
@@ -824,7 +824,7 @@ export default function IncidentsPage({
             {visibleIncidents.length === 0 && loadFailure === null && (
               <EmptyState
                 className="py-20"
-                icon={ShieldAlert}
+                icon={MessageSquare}
                 title={t("common.incidents.emptyTitle")}
                 description={t("common.incidents.emptyDescription")}
                 action={
@@ -845,7 +845,7 @@ export default function IncidentsPage({
                   if (isHistoryContext) {
                     incidentHref = `/incidents?view=history&id=${inc.id}`;
                   }
-                  let IncidentIcon = ShieldAlert;
+                  let IncidentIcon = MessageSquare;
                   if (inc.archived === true) {
                     IncidentIcon = Archive;
                   }
@@ -969,7 +969,7 @@ export default function IncidentsPage({
                 {activeIncident === null && loadFailure}
                 {activeIncident === null && loadFailure === null && (
                   <div className="page-enter flex h-full flex-col items-center justify-center gap-3 px-6 pb-6 pt-6 text-center text-muted-foreground">
-                    <ShieldAlert size={36} className="opacity-25" />
+                    <MessageSquare size={36} className="opacity-25" />
                     <p className="text-sm">
                       {t("common.incidents.createOrOpenAnIncident")}
                     </p>

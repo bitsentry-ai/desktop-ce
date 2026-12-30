@@ -1,7 +1,7 @@
 {
   "common.dataSourceFields.github.orgSlug.label": "Owner or organisation",
   "common.dataSourcesManager.sourceNameProviderPlaceholder": "My organisation's {{provider}}",
-  "common.shortcuts.searchPlaceholder": "Search commands, incidents and runbooks...",
+  "common.shortcuts.searchPlaceholder": "Search commands, chats and runbooks...",
   "common.systemSettings.organizationName": "Organisation name",
   "common.tours.settings.description.settingsKeepBitSentry DesktopLocalFirst.": "Settings control local-first BitSentry Desktop behaviour: connected sources, global variables, Coding Agents, LLM providers, data policy, and Help."
 }

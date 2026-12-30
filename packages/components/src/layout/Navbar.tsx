@@ -19,12 +19,12 @@ import {
   ChevronRight,
   Download,
   FileText,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   RefreshCw,
   Settings,
-  ShieldAlert,
   Trash2,
 } from "lucide-react";
 import {
@@ -153,11 +153,12 @@ const desktopApi: DesktopBitsentryApi | undefined = typeof window === "undefined
 const isDesktop = desktopApi !== undefined;
 const isDesktopMac = isDesktop && desktopApi?.platform?.os === "darwin";
 
+const FIRST_AUTOMATION_HREF = "/runbooks";
 const primaryNav: NavItem[] = [
-  { icon: ShieldAlert, labelKey: "navigation.navbar.incidents", href: "/incidents" },
-  { icon: BookOpen, labelKey: "navigation.navbar.runbooks", href: "/runbooks" },
-  { icon: Plug, labelKey: "navigation.navbar.connectors", href: "/connectors", desktopOnly: true },
+  { icon: MessageSquare, labelKey: "navigation.navbar.incidents", href: "/incidents" },
+  { icon: BookOpen, labelKey: "navigation.navbar.runbooks", href: FIRST_AUTOMATION_HREF },
   { icon: FileText, labelKey: "navigation.navbar.results", href: "/results" },
+  { icon: Plug, labelKey: "navigation.navbar.connectors", href: "/connectors", desktopOnly: true },
 ];
 const visiblePrimary = primaryNav.filter((item) => item.desktopOnly !== true || isDesktop);
 
@@ -780,6 +781,9 @@ const Navbar: React.FC = () => {
 
           return (
             <React.Fragment key={item.href}>
+              {item.href === FIRST_AUTOMATION_HREF && (
+                <div className="bs-sidebar-label px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">{t("navigation.navbar.automation")}</div>
+              )}
               <Link
                 to={item.href}
                 data-tour={`nav-${tourKey}`}
