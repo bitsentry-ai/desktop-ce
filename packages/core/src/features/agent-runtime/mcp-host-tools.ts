@@ -33,7 +33,7 @@ function formatMcpInvokeResult(result: McpInvokeToolResult): ToolResult {
     ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
     ...(result.truncated === true ? { truncated: true } : {}),
   };
-  return { output: JSON.stringify(payload, null, 2) };
+  return { output: JSON.stringify(payload) };
 }
 
 function hashArguments(args: JsonObject): string {
@@ -69,7 +69,7 @@ function handleApprovalRequired(
       arguments: args.arguments,
       toolProfile,
       message: "Nothing has run yet. Safe Tools mode needs the engineer to approve this external MCP tool call in the chat. Tell them and end your turn. Do not call invoke_mcp_tool again for it.",
-    }, null, 2),
+    }),
   };
 }
 
@@ -94,22 +94,31 @@ export function buildMcpGatewayHostTools(mcpGateway: ExternalMcpGatewayPort): re
           ...(s.lastError !== undefined ? { lastError: s.lastError } : {}),
           ...(s.unavailableReason !== undefined ? { unavailableReason: s.unavailableReason } : {}),
         }));
-        return { output: JSON.stringify({ servers }, null, 2) };
+        return { output: JSON.stringify({ servers }) };
       },
     },
     {
       name: MCP_GATEWAY_TOOL_NAMES.searchTools,
-      description: "Search tools across enabled external MCP servers by keyword, server name, or read-only filter within a byte budget.",
+      description: "Search tools across enabled external MCP servers by keyword, server name, or read-only filter within a byte budget. Compacted schemas are included by default.",
       argsSchema: searchMcpToolsToolSchema,
-      handler: async (_ctx: HostToolContext, rawArgs: unknown) => ({ output: JSON.stringify(await mcpGateway.searchTools(searchMcpToolsToolSchema.parse(rawArgs)), null, 2) }),
+      handler: async (context: HostToolContext, rawArgs: unknown) => {
+        const result = await mcpGateway.searchTools(searchMcpToolsToolSchema.parse(rawArgs), {
+          accessLevel: context.session.accessLevel ?? "auto-accept-edits",
+          toolProfile: context.toolProfile ?? "incident",
+        });
+        return { output: JSON.stringify(result) };
+      },
     },
     {
       name: MCP_GATEWAY_TOOL_NAMES.describeTool,
       description: "Inspect the full input schema, risk level, and policy mode of one external MCP tool before invoking it.",
       argsSchema: describeMcpToolSchema,
-      handler: async (_ctx: HostToolContext, rawArgs: unknown) => {
-        const result = await mcpGateway.describeTool(describeMcpToolSchema.parse(rawArgs));
-        return result.ok ? { output: JSON.stringify(result.tool, null, 2) } : { error: JSON.stringify(result) };
+      handler: async (context: HostToolContext, rawArgs: unknown) => {
+        const result = await mcpGateway.describeTool(describeMcpToolSchema.parse(rawArgs), {
+          accessLevel: context.session.accessLevel ?? "auto-accept-edits",
+          toolProfile: context.toolProfile ?? "incident",
+        });
+        return result.ok ? { output: JSON.stringify(result.tool) } : { error: JSON.stringify(result) };
       },
     },
     {

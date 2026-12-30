@@ -4,8 +4,6 @@ import {
   McpHttpError,
   McpHttpSession,
   abortError,
-  buildMcpHeaders,
-  discardBody,
   raceAbort,
   requireMcpDestination,
   startDeadline,
@@ -19,17 +17,8 @@ export { McpHttpError, raceAbort, requireMcpDestination, toMcpHttpError } from "
 export type { McpHttpServerConfig, McpHttpSessionInfo } from "./mcp-http-session";
 
 const DEFAULT_TIMEOUT_MS = 60_000;
-const PROBE_TIMEOUT_MS = 10_000;
 const DEFAULT_CLIENT_INFO = { name: "bitsentry-desktop", version: "1.0.0" };
-
-/** Per-request settings of {@link McpHttpClient}. */
-export interface McpHttpRequestOptions {
-  readOnly?: boolean;
-  timeoutMs?: number;
-  maxResponseBytes?: number;
-  signal?: AbortSignal;
-}
-
+const SERVER_REPLIED_CODES = new Set(["rpc_error", "http_error", "unauthorized", "protocol_error", "redirect_blocked", "response_too_large"]);
 const DEFAULT_LIMITS = {
   concurrency: 4,
   maxQueueDepth: Number.POSITIVE_INFINITY,
@@ -40,6 +29,16 @@ const DEFAULT_LIMITS = {
   circuitBreakerThreshold: 3,
   circuitBreakerOpenMs: 30_000,
 };
+
+/** Per-request settings of {@link McpHttpClient}. */
+export interface McpHttpRequestOptions {
+  readOnly?: boolean;
+  timeoutMs?: number;
+  maxResponseBytes?: number;
+  signal?: AbortSignal;
+  /** Runs even if the circuit breaker is open (used by explicit connection tests). */
+  bypassBreaker?: boolean;
+}
 
 /** Limits and replaceable parts of {@link McpHttpClient}. */
 export interface McpHttpClientOptions extends Partial<typeof DEFAULT_LIMITS>, Partial<McpHttpSessionEnvironment> {
@@ -54,46 +53,30 @@ interface PooledSession {
   active: number;
   retired: boolean;
 }
-
-/** A handshake that every caller of one server shares; it stops when the last of them leaves. */
 interface Opening {
   result: Promise<PooledSession>;
   waiters: number;
   controller: AbortController;
 }
-
-interface Waiter {
-  resolve: () => void;
-  reject: (error: McpHttpError) => void;
-}
-
 interface ServerState {
   active: number;
-  waiters: Waiter[];
+  waiters: Array<{ resolve: () => void; reject: (error: McpHttpError) => void }>;
   failures: number;
   openUntil: number;
   generation: number;
   probing: boolean;
   closed: boolean;
-  /** The URL that passed the destination check last; the check depends on nothing else. */
   checkedUrl?: string;
+  preferredVersion?: string;
+  preferredStateless?: boolean;
   current?: PooledSession;
   opening?: Opening;
 }
 
-function poolKeyOf(config: McpHttpServerConfig): string {
-  return config.poolKey ?? `${config.transport ?? "streamable-http"}|${config.name}|${config.url}`;
-}
-
-function isTransient(error: McpHttpError): boolean {
-  if (error.code === "network_error" || error.code === "timeout") return true;
-  const status = error.code === "http_error" ? (error.statusCode ?? 0) : 0;
-  return status >= 500 || status === 429;
-}
-
-function isRepeatable(method: string, options: McpHttpRequestOptions): boolean {
-  return method !== "tools/call" || options.readOnly === true;
-}
+const poolKeyOf = (config: McpHttpServerConfig) => config.poolKey ?? `${config.transport ?? "streamable-http"}|${config.name}|${config.url}`;
+const isTransient = (e: McpHttpError) => e.code === "network_error" || e.code === "timeout" || (e.code === "http_error" && ((e.statusCode ?? 0) >= 500 || e.statusCode === 429));
+const isRepeatable = (method: string, options: McpHttpRequestOptions) => method !== "tools/call" || options.readOnly === true;
+const shutDownError = () => new McpHttpError("network_error", "not_run", "MCP client is shutting down");
 
 /** Pooled MCP client for remote servers with per-server queueing and a circuit breaker. */
 export class McpHttpClient {
@@ -118,47 +101,14 @@ export class McpHttpClient {
     this.now = now ?? Date.now;
   }
 
-  async probeReachability(
-    config: McpHttpServerConfig,
-    options: { timeoutMs?: number; signal?: AbortSignal } = {},
-  ): Promise<{ reachable: boolean; statusCode?: number; redirectBlocked?: boolean; error?: string }> {
-    const { signal, stop } = startDeadline(options.timeoutMs ?? PROBE_TIMEOUT_MS, options.signal);
-    try {
-      const url = this.environment.parseDestination(config.url).toString();
-      const authorization = config.getAuthorizationHeader?.();
-      const headers = buildMcpHeaders(config, authorization && (await raceAbort(authorization, signal, "not_run")));
-      const response = await this.environment.fetchImpl(url, { method: "HEAD", redirect: "manual", headers, signal });
-      await discardBody(response);
-      const { status: statusCode } = response;
-      if (statusCode < 300 || statusCode >= 400) return { reachable: true, statusCode };
-      return { reachable: false, statusCode, redirectBlocked: true, error: "Redirect blocked" };
-    } catch (error) {
-      return { reachable: false, error: toMcpHttpError(error, "not_run", signal).message };
-    } finally {
-      stop();
-    }
-  }
-
-  request(
-    config: McpHttpServerConfig,
-    method: string,
-    params: JsonObject = {},
-    options: McpHttpRequestOptions = {},
-  ): Promise<JsonValue> {
+  request(config: McpHttpServerConfig, method: string, params: JsonObject = {}, options: McpHttpRequestOptions = {}): Promise<JsonValue> {
     return this.track(this.run(config, method, params, options));
   }
 
-  async call<T>(
-    config: McpHttpServerConfig,
-    method: string,
-    params: JsonObject,
-    schema: z.ZodType<T>,
-    options: McpHttpRequestOptions = {},
-  ): Promise<T> {
+  async call<T>(config: McpHttpServerConfig, method: string, params: JsonObject, schema: z.ZodType<T>, options: McpHttpRequestOptions = {}): Promise<T> {
     const parsed = schema.safeParse(await this.request(config, method, params, options));
     if (parsed.success) return parsed.data;
-    const certainty = method === "tools/call" ? "may_have_run" : "not_run";
-    throw new McpHttpError("protocol_error", certainty, `Invalid MCP response for ${method}`, { cause: parsed.error });
+    throw new McpHttpError("protocol_error", method === "tools/call" ? "may_have_run" : "not_run", `Invalid MCP response for ${method}`, { cause: parsed.error });
   }
 
   getSessionInfo(config: McpHttpServerConfig): McpHttpSessionInfo | undefined {
@@ -167,8 +117,7 @@ export class McpHttpClient {
 
   /** Forgets one server, or all of them; running requests finish on their old session. */
   close(config?: McpHttpServerConfig): void {
-    const keys = config ? [poolKeyOf(config)] : [...this.states.keys()];
-    for (const key of keys) {
+    for (const key of config ? [poolKeyOf(config)] : [...this.states.keys()]) {
       const state = this.states.get(key);
       this.states.delete(key);
       if (state) this.closeState(state);
@@ -183,68 +132,61 @@ export class McpHttpClient {
 
   private async drain(): Promise<void> {
     const states = [...this.states.values()];
-    for (const { waiters } of states) {
-      for (const waiter of waiters.splice(0)) waiter.reject(this.shutDownError());
-    }
+    for (const { waiters } of states) for (const waiter of waiters.splice(0)) waiter.reject(shutDownError());
     this.shutdown.abort();
-    await Promise.allSettled([...this.inFlight, ...states.map((state) => state.opening?.result)]);
+    await Promise.allSettled([...this.inFlight, ...states.map((s) => s.opening?.result)]);
     this.close();
     await Promise.allSettled(this.inFlight);
   }
 
-  private shutDownError(): McpHttpError {
-    return new McpHttpError("network_error", "not_run", "MCP client is shutting down");
-  }
-
   private track<T>(task: Promise<T>): Promise<T> {
+    this.inFlight.add(task);
     const forget = () => {
       this.inFlight.delete(task);
     };
-    this.inFlight.add(task);
     task.then(forget, forget);
     return task;
   }
 
-  private async run(
-    config: McpHttpServerConfig,
-    method: string,
-    params: JsonObject,
-    options: McpHttpRequestOptions,
-  ): Promise<JsonValue> {
-    if (this.closing) throw this.shutDownError();
+  private async run(config: McpHttpServerConfig, method: string, params: JsonObject, options: McpHttpRequestOptions): Promise<JsonValue> {
+    if (this.closing) throw shutDownError();
     if (options.signal?.aborted) throw abortError(options.signal, "not_run");
     const state = this.stateFor(config);
     if (state.checkedUrl !== config.url) {
       this.environment.parseDestination(config.url);
       state.checkedUrl = config.url;
     }
-    this.assertCircuitClosed(state, config.name);
-    const timeoutMs = options.timeoutMs ?? config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const { signal, stop } = startDeadline(timeoutMs, options.signal);
+    if (options.bypassBreaker !== true) this.assertCircuitClosed(state, config.name);
+    const { signal, stop } = startDeadline(options.timeoutMs ?? config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS, options.signal);
     try {
       if (state.active < this.limits.concurrency) state.active += 1;
       else await this.waitForSlot(state, config.name, signal);
       try {
         return await this.runThroughCircuit(state, config, method, params, options, signal);
       } finally {
-        this.releaseSlot(state);
+        const next = state.waiters.shift();
+        if (next) next.resolve();
+        else state.active -= 1;
       }
     } finally {
       stop();
     }
   }
 
-  private async runThroughCircuit(
-    state: ServerState,
-    config: McpHttpServerConfig,
-    method: string,
-    params: JsonObject,
-    options: McpHttpRequestOptions,
-    signal: AbortSignal,
-  ): Promise<JsonValue> {
-    this.assertCircuitClosed(state, config.name);
+  private recordOutcomeError(state: ServerState, generation: number, bypass: boolean, failure: McpHttpError): void {
+    if (state.generation !== generation) return;
+    if (isTransient(failure)) {
+      if (!bypass) this.recordFailure(state);
+    } else if (SERVER_REPLIED_CODES.has(failure.code)) {
+      state.failures = 0;
+    }
+  }
+
+  private async runThroughCircuit(state: ServerState, config: McpHttpServerConfig, method: string, params: JsonObject, options: McpHttpRequestOptions, signal: AbortSignal): Promise<JsonValue> {
+    const bypass = options.bypassBreaker === true;
+    if (!bypass) this.assertCircuitClosed(state, config.name);
     const { generation } = state;
-    const probing = state.failures >= this.limits.circuitBreakerThreshold;
+    const probing = !bypass && state.failures >= this.limits.circuitBreakerThreshold;
     if (probing) state.probing = true;
     try {
       const result = await this.runWithRecovery(state, config, method, params, options, signal);
@@ -252,38 +194,29 @@ export class McpHttpClient {
       return result;
     } catch (error) {
       const failure = toMcpHttpError(error, method === "tools/call" ? "may_have_run" : "not_run", signal);
-      if (isTransient(failure) && state.generation === generation) this.recordFailure(state);
+      this.recordOutcomeError(state, generation, bypass, failure);
       throw failure;
     } finally {
       if (probing) state.probing = false;
     }
   }
 
-  private async runWithRecovery(
-    state: ServerState,
-    config: McpHttpServerConfig,
-    method: string,
-    params: JsonObject,
-    options: McpHttpRequestOptions,
-    signal: AbortSignal,
-  ): Promise<JsonValue> {
+  private async runWithRecovery(state: ServerState, config: McpHttpServerConfig, method: string, params: JsonObject, options: McpHttpRequestOptions, signal: AbortSignal): Promise<JsonValue> {
     for (let recovered = false; ; recovered = true) {
+      const pooled = this.holdCurrent(state) ?? (await this.joinOpening(state, config, signal));
       try {
-        const pooled = this.holdCurrent(state) ?? (await this.joinOpening(state, config, signal));
-        try {
-          return await pooled.session.request(config, method, params, signal, options.maxResponseBytes);
-        } finally {
-          this.releaseSession(pooled);
-        }
+        return await pooled.session.request(config, method, params, signal, options.maxResponseBytes);
       } catch (error) {
+        if (pooled.session.stateless && pooled.session.expired) state.preferredStateless = false;
         const expired = error instanceof McpHttpError && error.code === "session_expired";
         const canRepeat = expired && (error.certainty === "not_run" || isRepeatable(method, options));
         if (recovered || !canRepeat || signal.aborted || this.closing) throw error;
+      } finally {
+        this.releaseSession(pooled);
       }
     }
   }
 
-  /** The open session of a server, held until {@link releaseSession}; a stale one is let go. */
   private holdCurrent(state: ServerState): PooledSession | undefined {
     const { current } = state;
     if (!current) return undefined;
@@ -297,13 +230,8 @@ export class McpHttpClient {
     return current;
   }
 
-  /** Waits for a new session, held until {@link releaseSession}, and shares a handshake that is already running. */
-  private async joinOpening(
-    state: ServerState,
-    config: McpHttpServerConfig,
-    signal: AbortSignal,
-  ): Promise<PooledSession> {
-    if (this.closing) throw this.shutDownError();
+  private async joinOpening(state: ServerState, config: McpHttpServerConfig, signal: AbortSignal): Promise<PooledSession> {
+    if (this.closing) throw shutDownError();
     const opening = (state.opening ??= this.startOpening(state, config));
     opening.waiters += 1;
     try {
@@ -312,7 +240,13 @@ export class McpHttpClient {
       return pooled;
     } finally {
       opening.waiters -= 1;
-      if (opening.waiters === 0) this.leaveOpening(state, opening);
+      if (opening.waiters === 0) {
+        if (state.opening === opening) state.opening = undefined;
+        opening.controller.abort();
+        opening.result.then((pooled) => {
+          this.releaseSession(pooled);
+        }, () => undefined);
+      }
     }
   }
 
@@ -324,40 +258,25 @@ export class McpHttpClient {
 
   private startOpening(state: ServerState, config: McpHttpServerConfig): Opening {
     const controller = new AbortController();
-    const cancelled = AbortSignal.any([controller.signal, this.shutdown.signal]);
-    const { signal, stop } = startDeadline(config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS, cancelled);
+    const { signal, stop } = startDeadline(config.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS, AbortSignal.any([controller.signal, this.shutdown.signal]));
     return { result: this.openSession(state, config, signal).finally(stop), waiters: 0, controller };
   }
 
-  /** Stops an unfinished handshake, or gives up the hold that kept a finished one open for its callers. */
-  private leaveOpening(state: ServerState, opening: Opening): void {
-    if (state.opening === opening) state.opening = undefined;
-    opening.controller.abort();
-    opening.result.then(
-      (pooled) => {
-        this.releaseSession(pooled);
-      },
-      () => undefined,
-    );
-  }
-
-  private async openSession(
-    state: ServerState,
-    config: McpHttpServerConfig,
-    signal: AbortSignal,
-  ): Promise<PooledSession> {
+  private async openSession(state: ServerState, config: McpHttpServerConfig, signal: AbortSignal): Promise<PooledSession> {
     this.makeRoom();
     const now = this.now();
     const session = new McpHttpSession(this.environment, config.transport);
-    const pooled = { session, owner: state, createdAt: now, lastUsedAt: now, active: 1, retired: false };
+    const pooled: PooledSession = { session, owner: state, createdAt: now, lastUsedAt: now, active: 1, retired: false };
     this.sessions.add(pooled);
     try {
-      await session.open(config, signal);
+      await session.open(config, signal, { version: state.preferredVersion, stateless: state.preferredStateless });
       if (state.closed) throw new McpHttpError("network_error", "not_run", "MCP connection was closed");
+      state.preferredStateless = session.stateless;
+      if (!session.stateless && session.info?.protocolVersion) state.preferredVersion = session.info.protocolVersion;
     } catch (error) {
       pooled.active = 0;
       this.retire(pooled);
-      throw this.closing ? this.shutDownError() : toMcpHttpError(error, "not_run", signal);
+      throw this.closing ? shutDownError() : toMcpHttpError(error, "not_run", signal);
     }
     state.current = pooled;
     return pooled;
@@ -365,8 +284,7 @@ export class McpHttpClient {
 
   private isStale({ session, createdAt, lastUsedAt }: PooledSession): boolean {
     const now = this.now();
-    if (session.expired) return true;
-    return now - lastUsedAt >= this.limits.idleTtlMs || now - createdAt >= this.limits.maxSessionAgeMs;
+    return session.expired || now - lastUsedAt >= this.limits.idleTtlMs || now - createdAt >= this.limits.maxSessionAgeMs;
   }
 
   private makeRoom(): void {
@@ -399,15 +317,7 @@ export class McpHttpClient {
       return existing;
     }
     while (this.states.size >= this.limits.maxStates && this.evictIdleState());
-    const state: ServerState = {
-      active: 0,
-      waiters: [],
-      failures: 0,
-      openUntil: 0,
-      generation: 0,
-      probing: false,
-      closed: false,
-    };
+    const state: ServerState = { active: 0, waiters: [], failures: 0, openUntil: 0, generation: 0, probing: false, closed: false };
     this.states.set(key, state);
     return state;
   }
@@ -423,8 +333,7 @@ export class McpHttpClient {
   }
 
   private assertCircuitClosed(state: ServerState, name: string): void {
-    if (state.failures < this.limits.circuitBreakerThreshold) return;
-    if (state.openUntil <= this.now() && !state.probing) return;
+    if (state.failures < this.limits.circuitBreakerThreshold || (state.openUntil <= this.now() && !state.probing)) return;
     throw new McpHttpError("circuit_open", "not_run", `Circuit breaker open for "${name}"`);
   }
 
@@ -445,7 +354,7 @@ export class McpHttpClient {
         state.waiters = state.waiters.filter((candidate) => candidate !== waiter);
         reject(abortError(signal, "not_run"));
       };
-      const waiter: Waiter = {
+      const waiter = {
         resolve: () => {
           signal.removeEventListener("abort", onAbort);
           resolve();
@@ -455,11 +364,5 @@ export class McpHttpClient {
       signal.addEventListener("abort", onAbort, { once: true });
       state.waiters.push(waiter);
     });
-  }
-
-  private releaseSlot(state: ServerState): void {
-    const next = state.waiters.shift();
-    if (next) next.resolve();
-    else state.active -= 1;
   }
 }

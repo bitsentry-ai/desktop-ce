@@ -10,6 +10,7 @@ const CORRUPT_OAUTH_MSG = 'Stored MCP OAuth token could not be read because the 
 /** Backing encrypted store operations required by {@link LocalMcpCredentialsStore}. */
 export interface McpCredentialsBackend {
   get(key: string): Promise<DesktopConnectorStoredAuthRecord>
+  getMany?(keys: readonly string[]): Promise<Map<string, DesktopConnectorStoredAuthRecord>>
   set(key: string, values: DesktopConnectorStoredAuthRecord): Promise<DesktopConnectorStoredAuthRecord>
   clear(key: string): Promise<void>
   clearByPrefix(prefix: string): Promise<void>
@@ -62,6 +63,37 @@ export function planServerSecrets(server: string, transport: McpServerTransportC
 export class LocalMcpCredentialsStore {
   constructor(private readonly backend: McpCredentialsBackend) {}
   async getServerSecrets(serverId: string): Promise<McpServerSecrets> { return parseSecrets(await this.backend.get(secretsKey(serverId))) }
+  async getManyServerSecrets(serverIds: readonly string[]): Promise<Map<string, McpServerSecrets>> {
+    const out = new Map<string, McpServerSecrets>()
+    if (serverIds.length === 0) return out
+    const pairs = serverIds.map((id) => [id, secretsKey(id)] as const)
+    const loaded = await this.readMany(pairs.map(([, key]) => key))
+    for (const [id, key] of pairs) {
+      try { out.set(id, parseSecrets(loaded.get(key) ?? {})) } catch { out.set(id, { variables: {} }) }
+    }
+    return out
+  }
+  async getManyOAuthTokens(grantKeys: readonly string[]): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>()
+    if (grantKeys.length === 0) return out
+    const keys = grantKeys.map(assertGrantKey)
+    const loaded = await this.readMany(keys)
+    for (const key of keys) {
+      const record = loaded.get(key) ?? {}
+      out.set(key, hasText(record.tokenJson) ? record.tokenJson : null)
+    }
+    return out
+  }
+  private async readMany(keys: readonly string[]): Promise<Map<string, DesktopConnectorStoredAuthRecord>> {
+    if (this.backend.getMany) {
+      try { return await this.backend.getMany(keys) } catch { return this.readEach(keys) }
+    }
+    return this.readEach(keys)
+  }
+  private async readEach(keys: readonly string[]): Promise<Map<string, DesktopConnectorStoredAuthRecord>> {
+    const entries = await Promise.all(keys.map(async (key) => [key, await this.backend.get(key).catch(() => ({}))] as const))
+    return new Map(entries)
+  }
   async saveServerSecrets(serverId: string, secrets: McpServerSecrets): Promise<void> {
     const isEmpty = Object.keys(secrets.variables).length === 0 && secrets.oauthClientSecret === undefined
     if (isEmpty) await this.backend.clear(secretsKey(serverId))

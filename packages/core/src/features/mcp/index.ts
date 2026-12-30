@@ -5,9 +5,10 @@ export { createMcpSearchIndex, searchMcpTools, tokenizeMcpSearchText } from "./m
 export type { McpSearchIndex, McpSearchResult } from "./mcp-search-index";
 export { truncateUtf8Bytes, utf8ByteLength } from "./utf8-byte-length";
 export { canonicalizeJson } from "./canonicalize-json";
-export { extractMcpToolOutputText, fenceUntrustedSchema, fenceUntrustedTool, listAllMcpTools, mcpArgumentNamesFit, normalizeMcpToolDescriptors, shortenMcpText } from "./mcp-tool-catalog";
+export { extractMcpToolOutputText, fenceUntrustedSchema, fenceUntrustedTool, formatMcpPromptManifest, listAllMcpTools, mcpArgumentNamesFit, normalizeMcpToolDescriptors, shortenMcpText } from "./mcp-tool-catalog";
 export type { McpRemoteTool } from "./mcp-tool-catalog";
 export { MCP_ARGUMENT_NAMES_ERROR, canonicalMcpToolName, classifyMcpToolRisk, effectiveMcpToolPolicy, expandMcpEnvironmentReferences, formatMcpToolFailure, isSecretMcpHeader, looksLikeMcpSecret, normalizeMcpGrantUrl, parseCredentialDestination } from "./mcp-policy";
 export type { McpAccessLevel, McpExecutionCertainty, McpFailureCode, McpToolFailure } from "./mcp-policy";
 export { MCP_GATEWAY_TOOL_NAMES, describeMcpToolSchema, invokeMcpToolSchema, listMcpServersToolSchema, mcpGatewayToolNameSchema, searchMcpToolsToolSchema } from "./mcp-gateway-port";
-export type { DescribeMcpToolInput, ExternalMcpGatewayPort, InvokeMcpToolInput, ListMcpServersInput, McpDescribeToolResult, McpGatewayToolName, McpInvokeToolContext, McpInvokeToolResult, McpToolApprovalRequestPayload, SearchMcpToolsInput } from "./mcp-gateway-port";
+export type { DescribeMcpToolInput, ExternalMcpGatewayPort, InvokeMcpToolInput, ListMcpServersInput, McpDescribeToolResult, McpGatewayToolName, McpInvokeToolContext, McpInvokeToolResult, McpPromptManifest, McpToolApprovalRequestPayload, SearchMcpToolsInput } from "./mcp-gateway-port";
+export { McpSecretScrubber, extractAuthHeaderSecrets, extractUrlSecrets } from "./mcp-scrubber";

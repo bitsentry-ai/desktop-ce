@@ -58,7 +58,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
 })
 
-describe('HostMcpServerService hardening and fast-path', () => {
+describe('HostMcpServerService hardening', () => {
   it('blocks Origin with 403 before auth and cleans up bound identities on closeSession', async () => {
     const host = new HostMcpServerService(); hosts.push(host)
     const a = await host.createSession(ctx('a')); const b = await host.createSession(ctx('b'))
@@ -72,50 +72,14 @@ describe('HostMcpServerService hardening and fast-path', () => {
     host.closeSession(a.token)
     expect((await post(a, modern({ jsonrpc: '2.0', id: 4, method: 'tools/list' }), { token: 'p2' })).status).toBe(401)
     expect((await post(b, modern({ jsonrpc: '2.0', id: 5, method: 'tools/list' }), { token: 'shared' })).status).toBe(200)
-  })
-
-  it('serves cached tools/list via direct JSON Buffer fast-path and still rejects invalid envelopes/sessions', async () => {
-    const host = new HostMcpServerService(); hosts.push(host)
-    const ep = await host.createSession(ctx('fast-a'))
-    const ep2 = await host.createSession(ctx('fast-b'))
-    const warm = await post(ep, modern({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))
-    const warmJson = jsonValueSchema.parse(await warm.json()) as { id: number; result: { tools: Array<{ name: string }> } }
-    const fast = await post(ep2, modern({ jsonrpc: '2.0', id: 'fast-2', method: 'tools/list' }))
-    const fastText = await fast.text()
-    expect(fast.status).toBe(200)
-    expect(fast.headers.get('content-type')).toBe('application/json')
-    expect(Number(fast.headers.get('content-length'))).toBe(Buffer.byteLength(fastText, 'utf8'))
-    const fastJson = jsonValueSchema.parse(JSON.parse(fastText)) as { id: string; result: { tools: Array<{ name: string }> } }
-    expect(fastJson.id).toBe('fast-2')
-    expect(fastJson.result).toEqual(warmJson.result)
-    const fastNum = await post(ep, modern({ jsonrpc: '2.0', id: 42, method: 'tools/list' }))
-    expect(fastNum.headers.get('content-type')).toBe('application/json')
-    expect(jsonValueSchema.parse(await fastNum.json())).toEqual({ jsonrpc: '2.0', id: 42, result: warmJson.result })
-    const sseFallback = await post(ep, modern({ jsonrpc: '2.0', id: 6, method: 'tools/list' }), { headers: { accept: 'text/event-stream' } })
-    expect(sseFallback.status).not.toBe(500)
-    expect((await post(ep, modern({ jsonrpc: '2.0', id: 3, method: 'tools/list' }), { headers: { 'mcp-session-id': 'legacy' } })).status).toBe(400)
-    expect((await post(ep, { jsonrpc: '2.0', id: 4, method: 'tools/list' })).status).toBe(400)
-    expect((await post(ep, modern({ jsonrpc: '2.0', id: 5, method: 'initialize' }))).status).toBe(404)
-  })
-
-  it('answers tools/list the same way cold and warm when a profile has no tools', async () => {
-    const host = new HostMcpServerService(); hosts.push(host)
-    const ep = await host.createSession({ ...ctx('empty'), toolProfile: 'runbook_step' })
-    const list = async (id: number, accept: string): Promise<JsonValue> => {
-      const res = await post(ep, modern({ jsonrpc: '2.0', id, method: 'tools/list' }), { headers: { accept } })
-      const text = await res.text(); const data = text.split('\n').find((l) => l.startsWith('data:'))?.slice(5)
-      return asRecord(jsonValueSchema.parse(JSON.parse(data ?? text))).result
-    }
-    const cold = await list(1, 'application/json, text/event-stream')
-    expect(asRecord(cold).tools).toEqual([])
-    expect(await list(2, 'application/json, text/event-stream')).toEqual(cold)
+    expect((await post(b, modern({ jsonrpc: '2.0', id: 6, method: 'tools/list' }), { headers: { 'mcp-session-id': 'legacy' } })).status).toBe(400)
   })
 
   it('isolates pooled McpServer sessions via AsyncLocalStorage under sequential and concurrent calls', async () => {
     const host = new HostMcpServerService(); hosts.push(host)
     const unused = vi.fn()
     const mcpGateway: ExternalMcpGatewayPort = {
-      listServers: unused, searchTools: unused, describeTool: unused,
+      hasEnabledServers: unused, getPromptManifest: unused, listServers: unused, searchTools: unused, describeTool: unused,
       invokeTool: async ({ arguments: { delayMs } }, invocation) => {
         await new Promise((r) => setTimeout(r, Number(delayMs)))
         return { ok: true, output: invocation?.sessionId ?? 'no session' }

@@ -2062,8 +2062,7 @@ export class RunbookExecutionService {
   private async hasEnabledMcpServers(): Promise<boolean> {
     if (this.mcpGateway === undefined) return false;
     try {
-      const servers = await this.mcpGateway.listServers({ includeDisabled: false });
-      return servers.some((server) => server.enabled);
+      return await this.mcpGateway.hasEnabledServers();
     } catch {
       return false;
     }

@@ -32,7 +32,11 @@ export function createDesktopMcpHandlers({ repository, gateway }: DesktopMcpHand
   return {
     'mcpServers:list': () => gateway.listServers({ includeDisabled: true }),
     'mcpServers:get': async (p) => repository.getById(idSchema.parse(p).id),
-    'mcpServers:create': async (p) => repository.create(mcpServerConfigSchema.parse(p)),
+    'mcpServers:create': async (p) => {
+      const record = await repository.create(mcpServerConfigSchema.parse(p))
+      await gateway.notifyServerChanged(record.id)
+      return record
+    },
     'mcpServers:update': async (p) => {
       const { id, data } = updateSchema.parse(p)
       const { record, destinationChanged, previousUrl } = await repository.update(id, data)
@@ -40,7 +44,14 @@ export function createDesktopMcpHandlers({ repository, gateway }: DesktopMcpHand
       await gateway.notifyServerChanged(id, destinationChanged ? previousUrl : undefined)
       return record
     },
-    'mcpServers:delete': async (p) => { const { id } = idSchema.parse(p); const rec = await repository.getById(id); if (rec && rec.transport.type !== 'stdio') { await gateway.signOutOAuth(id) } await gateway.notifyServerChanged(id); return { deleted: await repository.delete(id) } },
+    'mcpServers:delete': async (p) => {
+      const { id } = idSchema.parse(p)
+      const rec = await repository.getById(id)
+      if (rec && rec.transport.type !== 'stdio') await gateway.signOutOAuth(id)
+      const deleted = await repository.delete(id)
+      await gateway.notifyServerChanged(id)
+      return { deleted }
+    },
     'mcpServers:toggleEnabled': async (p) => { const { id, enabled } = toggleSchema.parse(p); const record = await repository.setEnabled(id, enabled); await gateway.notifyServerChanged(id); return record },
     'mcpServers:probe': async (p) => { const r = await gateway.probeServer(idSchema.parse(p).id); return { status: r.status === 'connected' || r.status === 'auth_required' || r.status === 'error' ? r.status : 'unreachable', latencyMs: r.durationMs, toolCount: r.toolCount, ...(r.error ? { error: r.error } : {}) } },
     'mcpServers:refreshTools': async (p) => { const { id } = idSchema.parse(p); const tools = await gateway.refreshServerTools(id); const rec = await repository.getById(id); return { tools, toolCount: tools.length, syncedAt: rec?.lastSyncedAt ?? new Date().toISOString() } },

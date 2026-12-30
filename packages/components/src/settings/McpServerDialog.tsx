@@ -21,7 +21,7 @@ const TITLE_KEY = { create: "settings.mcpServers.form.addTitle", edit: "settings
 
 interface VarRow { id: string; name: string; value: string; sensitive: boolean; valueRedacted: boolean; storedAs?: { server: string; variable: string } }
 interface OAuthDraft { mode: (typeof OAUTH_MODES)[number]; clientId: string; clientSecret: string; secretRedacted: boolean; secretStoredAs?: { server: string }; issuer: string; authorizationEndpoint: string; tokenEndpoint: string; scopes: string[] }
-interface Draft { name: string; enabled: boolean; eager: boolean; transportType: McpTransportType; command: string; args: string[]; cwd: string; env: VarRow[]; url: string; headers: VarRow[]; authMode: McpAuthMode; secret: string; clearSecret: boolean; oauth: OAuthDraft; toolPolicy: McpServerConfig["toolPolicy"]; trustReadOnlyHints: boolean; timeoutMs: string }
+interface Draft { name: string; enabled: boolean; transportType: McpTransportType; command: string; args: string[]; cwd: string; env: VarRow[]; url: string; headers: VarRow[]; authMode: McpAuthMode; secret: string; clearSecret: boolean; oauth: OAuthDraft; toolPolicy: McpServerConfig["toolPolicy"]; trustReadOnlyHints: boolean; timeoutMs: string }
 /** Submitted save payload produced by {@link McpServerDialog}; `server` is set when it changes a saved server. */
 export interface McpServerDialogSavePayload { server?: McpServerDetails; name: string; data: Omit<McpServerSaveInput, "name">; urlChanged: boolean }
 /** Props for {@link McpServerDialog}. */
@@ -36,7 +36,7 @@ const createDraft = (src: McpServerDetails | McpServerConfig | undefined, option
   const tr = src?.transport; const stdio = tr?.type === "stdio" ? tr : undefined; const remote = tr && tr.type !== "stdio" ? tr : undefined;
   const oa = remote?.oauth;
   return {
-    name: src?.name ?? "", enabled: src?.enabled ?? true, eager: src?.eager ?? false, transportType: tr?.type ?? options.transports[0] ?? "http",
+    name: src?.name ?? "", enabled: src?.enabled ?? true, transportType: tr?.type ?? options.transports[0] ?? "http",
     command: stdio?.command ?? "", args: stdio ? [...stdio.args] : [], cwd: stdio?.cwd ?? "", env: stdio ? stdio.env.map(toVarRow) : [],
     url: remote?.url ?? "", headers: remote ? remote.headers.map(toVarRow) : [],
     authMode: (src && "authMode" in src ? src.authMode : undefined) ?? "none", secret: "", clearSecret: false,
@@ -188,7 +188,7 @@ function DialogForm({ mode, server, initialConfig, options, valuesToEnterHint = 
       const oauth = buildOAuth(draft.oauth, urlChanged);
       transport = { type: draft.transportType, url: draft.url.trim(), headers: buildVars(draft.headers, urlChanged, true), ...(oauth ? { oauth } : {}) };
     }
-    const shared = { enabled: draft.enabled, eager: draft.eager, transport, toolPolicy: draft.toolPolicy, trustReadOnlyHints: draft.trustReadOnlyHints, timeoutMs: Number(draft.timeoutMs) };
+    const shared = { enabled: draft.enabled, eager: server?.eager ?? initialConfig?.eager ?? false, transport, toolPolicy: draft.toolPolicy, trustReadOnlyHints: draft.trustReadOnlyHints, timeoutMs: Number(draft.timeoutMs) };
     const auth = options.authModes && draft.transportType !== "stdio" ? { auth: buildAuth(draft, urlChanged) } : {};
     onSave({ server, name: draft.name.trim(), data: { ...shared, ...auth }, urlChanged });
   }
@@ -205,7 +205,6 @@ function DialogForm({ mode, server, initialConfig, options, valuesToEnterHint = 
         <Field id="mcp-cmd" label={t("settings.mcpServers.form.command")}><Input id="mcp-cmd" value={draft.command} disabled={isSaving} placeholder="npx" className="font-mono text-xs" onChange={(e) => { patch({ command: e.target.value }); }} /></Field>
         <ArgRows values={draft.args} disabled={isSaving} onChange={(args) => { patch({ args }); }} />
         <Field id="mcp-cwd" label={t("settings.mcpServers.form.cwd")}><Input id="mcp-cwd" value={draft.cwd} disabled={isSaving} className="font-mono text-xs" onChange={(e) => { patch({ cwd: e.target.value }); }} /></Field>
-        <div className="flex items-center justify-between rounded-md border border-border p-2.5"><Label htmlFor="mcp-eager">{t("settings.mcpServers.form.eager")}</Label><SettingsSwitch id="mcp-eager" checked={draft.eager} disabled={isSaving} label={t("settings.mcpServers.form.eager")} onCheckedChange={(eager) => { patch({ eager }); }} /></div>
         <VarRows title={t("settings.mcpServers.form.envVars")} rows={draft.env} disabled={isSaving} isHeader={false} onChange={(env) => { patch({ env }); }} />
       </div>}
       {draft.transportType !== "stdio" && <div className="space-y-3">

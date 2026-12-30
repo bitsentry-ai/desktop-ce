@@ -254,11 +254,28 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
     return { encryptedValues, updatedAt: new Date().toISOString() }
   }
 
+  private recordNeedsMigration(
+    record: ConnectorAuthRecord,
+    cipher: ConnectorCredentialCipher,
+  ): boolean {
+    return (
+      record.values !== undefined ||
+      (cipher.format === 'keyring-v1' &&
+        !record.encryptedValues?.startsWith('keyring:v1:'))
+    )
+  }
+
   private migrate(
     store: ConnectorCredentialsFile,
     cipher: ConnectorCredentialCipher,
+    verifyExisting = true,
   ): boolean {
-    // Verify all existing ciphertext before creating a replacement key or writing.
+    const records = Object.values(store.connectors)
+    if (
+      !verifyExisting &&
+      !records.some((r) => this.recordNeedsMigration(r, cipher))
+    )
+      return false
     const values = new Map<string, DesktopConnectorStoredAuthRecord>()
     for (const [id, record] of Object.entries(store.connectors)) {
       let value: DesktopConnectorStoredAuthRecord
@@ -271,15 +288,7 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
     }
     let changed = false
     for (const [id, value] of values) {
-      const record = store.connectors[id]
-      if (
-        record.values === undefined &&
-        !(
-          cipher.format === 'keyring-v1' &&
-          !record.encryptedValues?.startsWith('keyring:v1:')
-        )
-      )
-        continue
+      if (!this.recordNeedsMigration(store.connectors[id], cipher)) continue
       store.connectors[id] = this.encrypt(value, cipher, id)
       changed = true
     }
@@ -331,13 +340,23 @@ export class LocalConnectorCredentialsStore implements DesktopConnectorStoredAut
     return this.serial(async () => this.cipherFactory().decrypt(value, `database:${recordId}`))
   }
 
-  get(connectorId: string): Promise<DesktopConnectorStoredAuthRecord> {
+  async get(connectorId: string): Promise<DesktopConnectorStoredAuthRecord> {
+    return (await this.getMany([connectorId])).get(connectorId) ?? {}
+  }
+
+  getMany(
+    connectorIds: readonly string[],
+  ): Promise<Map<string, DesktopConnectorStoredAuthRecord>> {
+    if (connectorIds.length === 0) return Promise.resolve(new Map())
     return this.serial(async () => {
       const store = await readStore(this.storePath)
-      if (!Object.hasOwn(store.connectors, connectorId)) return {}
+      const present = [...new Set(connectorIds)].filter((id) => Object.hasOwn(store.connectors, id))
+      const results = new Map<string, DesktopConnectorStoredAuthRecord>()
+      if (present.length === 0) return results
       const cipher = this.cipherFactory()
-      if (this.migrate(store, cipher)) await this.save(store)
-      return this.decode(store.connectors[connectorId], cipher, connectorId)
+      if (this.migrate(store, cipher, false)) await this.save(store)
+      for (const id of present) results.set(id, this.decode(store.connectors[id], cipher, id))
+      return results
     })
   }
 

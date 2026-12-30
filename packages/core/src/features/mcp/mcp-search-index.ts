@@ -5,8 +5,6 @@ import { truncateUtf8Bytes, utf8ByteLength } from "./utf8-byte-length";
 
 const K1 = 1.2;
 const B = 0.75;
-const MAX_SHARED_TERMS = 65_536;
-const MAX_KEPT_FIELD_CHARS = 64;
 const EXACT_NAME_BONUS = 10;
 const PREFIX_WEIGHT = 0.5;
 const TYPO_WEIGHT = 0.45;
@@ -18,8 +16,8 @@ const INPUT_SCHEMA_KEY_BYTES = ',"inputSchema":'.length;
 const SCHEMA_OMITTED_BYTES = ',"schemaOmitted":true'.length;
 const ELLIPSIS = "...";
 const WORD = /[A-Z]+(?![a-z])[a-z0-9]*|[A-Z]?[a-z0-9]+/g;
+const nameCollator = new Intl.Collator();
 
-/** Fields the search index reads; products may use descriptors with more. */
 interface McpSearchableTool {
   serverId: string;
   serverName: string;
@@ -60,73 +58,25 @@ interface RankedTool<T> {
   score: number;
 }
 
+interface RankResult<T> {
+  matches: Array<RankedTool<T>>;
+  totalMatches: number;
+}
+
+interface IndexedDoc {
+  weights: Map<string, number>;
+  length: number;
+}
+
 /** Splits text into lowercase ASCII words, also at camelCase borders. */
 export function tokenizeMcpSearchText(text: string): string[] {
   return text.match(WORD)?.map((word) => word.toLowerCase()) ?? [];
 }
 
-/** Gives every word a small number. Indexes share one table, so a word is stored once. */
-class TermTable {
-  readonly terms: string[] = [];
-  private readonly ids = new Map<string, number>();
-  private readonly fields = new Map<string, number[]>();
-
-  /** The ids of the words in a text; short texts, such as names, repeat between tools and are kept. */
-  idsOf(text: string): number[] {
-    const known = this.fields.get(text);
-    if (known) return known;
-    const ids = tokenizeMcpSearchText(text).map((term) => {
-      const id = this.ids.get(term);
-      if (id !== undefined) return id;
-      this.ids.set(term, this.terms.length);
-      return this.terms.push(term) - 1;
-    });
-    if (text.length <= MAX_KEPT_FIELD_CHARS && this.fields.size < MAX_SHARED_TERMS) this.fields.set(text, ids);
-    return ids;
-  }
-}
-
-/** The words of one tool with their weights, kept as long as the tool itself. */
-interface ToolWords {
-  table: TermTable;
-  terms: number[];
-  weights: number[];
-  length: number;
-}
-
-const wordsOfTools = new WeakMap<McpSearchableTool, ToolWords>();
-const weightScratch: number[] = [];
-let sharedTable = new TermTable();
-
-function wordsOf(tool: McpSearchableTool, table: TermTable): ToolWords {
-  const known = wordsOfTools.get(tool);
-  if (known?.table === table) return known;
-  const terms: number[] = [];
-  let length = 0;
-  const add = (text: string, weight: number) => {
-    const ids = table.idsOf(text);
-    length += weight * ids.length;
-    for (const id of ids) {
-      if (!weightScratch[id]) terms.push(id);
-      weightScratch[id] = (weightScratch[id] ?? 0) + weight;
-    }
-  };
-  add(tool.toolName, 4);
-  add(tool.serverName, 3);
-  add(tool.title ?? "", 2);
-  add(tool.description, 1);
-  for (const name of propertyNames(tool.inputSchema)) add(name, 1.5);
-  const weights = terms.map((id) => weightScratch[id]);
-  for (const id of terms) weightScratch[id] = 0;
-  const words = { table, terms, weights, length };
-  wordsOfTools.set(tool, words);
-  return words;
-}
-
 function propertyNames(schema: JsonObject, found: string[] = [], depth = 0): string[] {
   const { properties } = schema;
   if (depth > MAX_PROPERTY_DEPTH || !isRecord(properties)) return found;
-  for (const name in properties) {
+  for (const name of Object.keys(properties)) {
     found.push(name);
     const child = properties[name];
     if (isRecord(child)) propertyNames(child, found, depth + 1);
@@ -134,47 +84,22 @@ function propertyNames(schema: JsonObject, found: string[] = [], depth = 0): str
   return found;
 }
 
-const nameCollator = new Intl.Collator();
-const distanceRows = [new Uint16Array(64), new Uint16Array(64)];
-
-/** Edit distance, or `limit + 1` once the words are further apart than the limit. */
 function boundedDistance(a: string, b: string, limit: number): number {
-  if (b.length >= distanceRows[0].length) {
-    distanceRows[0] = new Uint16Array(b.length * 2);
-    distanceRows[1] = new Uint16Array(b.length * 2);
-  }
-  let [previous, current] = distanceRows;
-  for (let j = 0; j <= b.length; j += 1) previous[j] = j;
+  let prev = Array.from({ length: b.length + 1 }, (_v, j) => j);
+  let curr = new Array<number>(b.length + 1);
   for (let i = 1; i <= a.length; i += 1) {
     const code = a.charCodeAt(i - 1);
     let best = i;
-    current[0] = i;
+    curr[0] = i;
     for (let j = 1; j <= b.length; j += 1) {
-      const substitution = previous[j - 1] + (code === b.charCodeAt(j - 1) ? 0 : 1);
-      const distance = Math.min(previous[j] + 1, current[j - 1] + 1, substitution);
-      current[j] = distance;
-      if (distance < best) best = distance;
+      const dist = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (code === b.charCodeAt(j - 1) ? 0 : 1));
+      curr[j] = dist;
+      if (dist < best) best = dist;
     }
     if (best > limit) return limit + 1;
-    [previous, current] = [current, previous];
+    [prev, curr] = [curr, prev];
   }
-  return previous[b.length];
-}
-
-/** One bit per letter; the ten digits share the six bits that are left. */
-function letterMask(term: string): number {
-  let mask = 0;
-  for (let i = 0; i < term.length; i += 1) {
-    const code = term.charCodeAt(i);
-    mask |= 1 << (code >= 97 ? code - 97 : 26 + ((code - 48) % 6));
-  }
-  return mask;
-}
-
-function bitCount(mask: number): number {
-  let count = 0;
-  for (let rest = mask; rest !== 0; rest &= rest - 1) count += 1;
-  return count;
+  return prev[b.length];
 }
 
 function trigrams(terms: Iterable<string>): Set<string> {
@@ -186,252 +111,139 @@ function trigrams(terms: Iterable<string>): Set<string> {
   return found;
 }
 
-/** Ranks MCP tools by exact name, BM25 relevance, prefix, typo distance and shared letters. */
+function roundScore(score: number): number {
+  return Math.round(score * 1_000) / 1_000;
+}
+
+/** Ranks MCP tools by exact name, BM25 relevance, prefix, typo distance and shared trigrams. */
 export class McpSearchIndex<T extends McpSearchableTool = McpToolDescriptor> {
-  private readonly table: TermTable;
-  /** The table ids of the terms in this index; a term is known here by its place in this list. */
-  private readonly terms: Int32Array;
-  /** Postings of term `t` are the entries from `offsets[t]` to `offsets[t + 1]`. */
-  private readonly offsets: Int32Array;
-  private readonly postingTools: Int32Array;
-  private readonly postingScores: Float32Array;
-  private readonly exactNames = new Map<string, number | number[]>();
+  private readonly postings = new Map<string, Array<[number, number]>>();
+  private readonly exactNames = new Map<string, number[]>();
   private readonly servers: string[] = [];
-  private readonly scores: Float64Array;
-  private readonly touched: Int32Array;
-  private touchedCount = 0;
-  private places: Map<string, number> | undefined;
-  private nameOrder: Int32Array | undefined;
-  private similarity: { masks: Int32Array; byLength: Map<number, number[]> } | undefined;
+  private readonly termsByLength = new Map<number, string[]>();
 
   constructor(private readonly tools: readonly T[]) {
-    if (sharedTable.terms.length >= MAX_SHARED_TERMS) sharedTable = new TermTable();
-    this.table = sharedTable;
-    const documents: ToolWords[] = [];
-    let postings = 0;
-    let totalLength = 0;
-    for (let position = 0; position < tools.length; position += 1) {
-      const tool = tools[position];
-      const words = wordsOf(tool, this.table);
-      documents.push(words);
-      postings += words.terms.length;
-      totalLength += words.length;
-      const canonicalName = tool.canonicalName.toLowerCase();
-      const toolName = tool.toolName.toLowerCase();
-      this.addExactName(canonicalName, position);
-      if (toolName !== canonicalName) this.addExactName(toolName, position);
-      this.servers.push(tool.serverName.toLowerCase());
+    const docFreq = new Map<string, number>();
+    const docs = tools.map((tool, pos) => this.extractDoc(tool, pos, docFreq));
+    const totalLength = docs.reduce((sum, d) => sum + d.length, 0);
+    this.buildPostings(docs, docFreq, Math.max(1, totalLength / Math.max(1, tools.length)));
+    for (const term of this.postings.keys()) {
+      const bucket = this.termsByLength.get(term.length);
+      if (bucket) bucket.push(term);
+      else this.termsByLength.set(term.length, [term]);
     }
-    const placeById = new Int32Array(this.table.terms.length);
-    const terms = new Int32Array(Math.min(postings, placeById.length));
-    const counts = new Int32Array(terms.length + 1);
-    let termCount = 0;
-    for (const document of documents) {
-      for (const id of document.terms) {
-        if (placeById[id] === 0) {
-          terms[termCount++] = id;
-          placeById[id] = termCount;
-        }
-        counts[placeById[id]] += 1;
-      }
-    }
-    this.terms = terms.subarray(0, termCount);
-    this.offsets = counts.subarray(0, termCount + 1);
-    const rarities = new Float64Array(termCount);
-    const next = new Int32Array(termCount);
-    for (let term = 0; term < termCount; term += 1) {
-      const count = counts[term + 1];
-      rarities[term] = (K1 + 1) * Math.log(1 + (tools.length - count + 0.5) / (count + 0.5));
-      next[term] = counts[term];
-      counts[term + 1] += counts[term];
-    }
-    this.postingTools = new Int32Array(postings);
-    this.postingScores = new Float32Array(postings);
-    const averageLength = Math.max(1, totalLength / Math.max(1, tools.length));
-    for (let position = 0; position < documents.length; position += 1) {
-      const { terms: ids, weights, length } = documents[position];
-      const norm = K1 * (1 - B + B * (length / averageLength));
-      for (let i = 0; i < ids.length; i += 1) {
-        const term = placeById[ids[i]] - 1;
-        const entry = next[term]++;
-        this.postingTools[entry] = position;
-        this.postingScores[entry] = (rarities[term] * weights[i]) / (weights[i] + norm);
-      }
-    }
-    this.scores = new Float64Array(tools.length);
-    this.touched = new Int32Array(tools.length);
   }
 
   /** The best tools, at most `limit` when it is set, and how many matched in total. */
-  rank(request: McpRankRequest): { matches: Array<RankedTool<T>>; totalMatches: number } {
+  rank(request: McpRankRequest): RankResult<T> {
     const query = request.query.trim();
     const terms = [...new Set(tokenizeMcpSearchText(query))];
     const server = request.serverName?.trim().toLowerCase();
-    const isAllowed = (position: number) =>
-      (!server || this.servers[position] === server) &&
-      (request.readOnlyOnly !== true || this.tools[position].riskLevel === "read");
-    if (terms.length === 0) return this.listAll(isAllowed, request.limit);
-    for (const term of terms) this.addRelevance(this.placeOf(term), 1);
-    const exact = this.exactNames.get(query.toLowerCase()) ?? [];
-    for (const position of typeof exact === "number" ? [exact] : exact) this.addScore(position, EXACT_NAME_BONUS);
-    if (this.countMatches(isAllowed) < (request.limit ?? DEFAULT_LIMIT)) {
-      for (const term of terms) this.addSimilarTerms(term);
+    const isAllowed = (pos: number) =>
+      (!server || this.servers[pos] === server) &&
+      (request.readOnlyOnly !== true || this.tools[pos].riskLevel === "read");
+    if (terms.length === 0) {
+      const all = this.tools
+        .map((tool, pos) => ({ tool, pos }))
+        .filter(({ pos }) => isAllowed(pos))
+        .sort((a, b) => nameCollator.compare(a.tool.canonicalName, b.tool.canonicalName));
+      return { matches: all.slice(0, request.limit).map(({ tool }) => ({ tool, score: 0 })), totalMatches: all.length };
     }
-    if (this.countMatches(isAllowed) === 0) {
-      this.clearScores();
-      this.addSharedLetterScores(terms);
+    const scores = new Map<number, number>();
+    const add = (pos: number, delta: number) => {
+      if (isAllowed(pos)) scores.set(pos, (scores.get(pos) ?? 0) + delta);
+    };
+    for (const term of terms) this.scoreTerm(term, 1, add);
+    for (const pos of this.exactNames.get(query.toLowerCase()) ?? []) add(pos, EXACT_NAME_BONUS);
+    if (scores.size < (request.limit ?? DEFAULT_LIMIT)) {
+      for (const term of terms) this.scoreSimilar(term, add);
     }
-    return this.takeBest(isAllowed, request.limit);
+    if (scores.size === 0) this.scoreTrigrams(terms, add);
+    const ranked = [...scores.entries()]
+      .map(([pos, raw]) => ({ tool: this.tools[pos], score: roundScore(raw) }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score || nameCollator.compare(a.tool.canonicalName, b.tool.canonicalName));
+    return { matches: ranked.slice(0, request.limit), totalMatches: ranked.length };
   }
 
-  private addExactName(name: string, position: number): void {
-    const known = this.exactNames.get(name);
-    if (known === undefined) this.exactNames.set(name, position);
-    else if (typeof known === "number") this.exactNames.set(name, [known, position]);
-    else known.push(position);
-  }
-
-  private termText(term: number): string {
-    return this.table.terms[this.terms[term]];
-  }
-
-  private placeOf(word: string): number | undefined {
-    this.places ??= new Map(Array.from(this.terms, (id, place) => [this.table.terms[id], place]));
-    return this.places.get(word);
-  }
-
-  private addScore(position: number, score: number): void {
-    if (this.scores[position] === 0) this.touched[this.touchedCount++] = position;
-    this.scores[position] += score;
-  }
-
-  private addRelevance(term: number | undefined, multiplier: number): void {
-    if (term === undefined) return;
-    const end = this.offsets[term + 1];
-    for (let entry = this.offsets[term]; entry < end; entry += 1) {
-      this.addScore(this.postingTools[entry], this.postingScores[entry] * multiplier);
-    }
-  }
-
-  private countMatches(isAllowed: (position: number) => boolean): number {
-    let count = 0;
-    for (let i = 0; i < this.touchedCount; i += 1) {
-      if (roundScore(this.scores[this.touched[i]]) > 0 && isAllowed(this.touched[i])) count += 1;
-    }
-    return count;
-  }
-
-  private clearScores(): void {
-    for (let i = 0; i < this.touchedCount; i += 1) this.scores[this.touched[i]] = 0;
-    this.touchedCount = 0;
-  }
-
-  /** Empties the scratch buffers into a sorted list; keeps only the best `limit` while it scans. */
-  private takeBest(isAllowed: (position: number) => boolean, limit = Number.POSITIVE_INFINITY) {
-    const order = this.positionsByName();
-    const best: Array<{ position: number; score: number }> = [];
-    let totalMatches = 0;
-    for (let i = 0; i < this.touchedCount; i += 1) {
-      const position = this.touched[i];
-      const score = roundScore(this.scores[position]);
-      if (score <= 0 || !isAllowed(position)) continue;
-      totalMatches += 1;
-      const isBefore = (other: { position: number; score: number }) =>
-        score > other.score || (score === other.score && order[position] < order[other.position]);
-      if (best.length >= limit && !isBefore(best[best.length - 1])) continue;
-      let low = 0;
-      let high = best.length;
-      while (low < high) {
-        const middle = (low + high) >> 1;
-        if (isBefore(best[middle])) high = middle;
-        else low = middle + 1;
+  private extractDoc(tool: T, pos: number, docFreq: Map<string, number>): IndexedDoc {
+    const weights = new Map<string, number>();
+    let length = 0;
+    const add = (text: string, w: number) => {
+      for (const term of tokenizeMcpSearchText(text)) {
+        weights.set(term, (weights.get(term) ?? 0) + w);
+        length += w;
       }
-      best.splice(low, 0, { position, score });
-      if (best.length > limit) best.pop();
+    };
+    add(tool.toolName, 4);
+    add(tool.serverName, 3);
+    add(tool.title ?? "", 2);
+    add(tool.description, 1);
+    for (const name of propertyNames(tool.inputSchema)) add(name, 1.5);
+    for (const term of weights.keys()) docFreq.set(term, (docFreq.get(term) ?? 0) + 1);
+    this.addExact(tool.canonicalName.toLowerCase(), pos);
+    this.addExact(tool.toolName.toLowerCase(), pos);
+    this.servers.push(tool.serverName.toLowerCase());
+    return { weights, length };
+  }
+
+  private buildPostings(docs: readonly IndexedDoc[], docFreq: Map<string, number>, avgLen: number): void {
+    for (let pos = 0; pos < docs.length; pos += 1) {
+      const { weights, length } = docs[pos];
+      const norm = K1 * (1 - B + B * (length / avgLen));
+      for (const [term, w] of weights) {
+        const df = docFreq.get(term) ?? 1;
+        const idf = (K1 + 1) * Math.log(1 + (this.tools.length - df + 0.5) / (df + 0.5));
+        const entry: [number, number] = [pos, (idf * w) / (w + norm)];
+        const list = this.postings.get(term);
+        if (list) list.push(entry);
+        else this.postings.set(term, [entry]);
+      }
     }
-    this.clearScores();
-    return { matches: best.map(({ position, score }) => ({ tool: this.tools[position], score })), totalMatches };
   }
 
-  private listAll(isAllowed: (position: number) => boolean, limit?: number) {
-    const order = this.positionsByName();
-    const allowed = [...this.tools.keys()].filter(isAllowed).sort((a, b) => order[a] - order[b]);
-    const matches = allowed.slice(0, limit).map((position) => ({ tool: this.tools[position], score: 0 }));
-    return { matches, totalMatches: allowed.length };
+  private addExact(name: string, pos: number): void {
+    const list = this.exactNames.get(name);
+    if (!list) this.exactNames.set(name, [pos]);
+    else if (!list.includes(pos)) list.push(pos);
   }
 
-  /** Alphabetical rank of every tool, so that equal scores compare without comparing text. */
-  private positionsByName(): Int32Array {
-    if (this.nameOrder) return this.nameOrder;
-    const sorted = [...this.tools.keys()].sort((a, b) =>
-      nameCollator.compare(this.tools[a].canonicalName, this.tools[b].canonicalName),
-    );
-    const order = new Int32Array(sorted.length);
-    sorted.forEach((position, rank) => {
-      order[position] = rank;
-    });
-    this.nameOrder = order;
-    return order;
+  private scoreTerm(term: string, mult: number, add: (pos: number, delta: number) => void): void {
+    const list = this.postings.get(term);
+    if (!list) return;
+    for (const [pos, weight] of list) add(pos, weight * mult);
   }
 
-  private similarityTables() {
-    if (this.similarity) return this.similarity;
-    const byLength = new Map<number, number[]>();
-    const masks = new Int32Array(this.terms.length);
-    for (let term = 0; term < masks.length; term += 1) {
-      const text = this.termText(term);
-      masks[term] = letterMask(text);
-      const sameLength = byLength.get(text.length);
-      if (sameLength) sameLength.push(term);
-      else byLength.set(text.length, [term]);
+  private scoreTypoBucket(term: string, maxDist: number, candidates: readonly string[], add: (pos: number, delta: number) => void): void {
+    for (const c of candidates) {
+      if (c.startsWith(term)) continue;
+      const dist = boundedDistance(term, c, maxDist);
+      if (dist <= maxDist) this.scoreTerm(c, TYPO_WEIGHT / (1 + dist), add);
     }
-    this.similarity = { masks, byLength };
-    return this.similarity;
   }
 
-  private addSimilarTerms(term: string): void {
+  private scoreSimilar(term: string, add: (pos: number, delta: number) => void): void {
     if (term.length < 2) return;
-    const { byLength } = this.similarityTables();
-    const mask = letterMask(term);
-    const maxDistance = term.length >= 6 ? 2 : 1;
-    for (const [length, candidates] of byLength) {
-      if (length > term.length) this.addExtensions(term, mask, candidates);
-      if (term.length < 3 || Math.abs(length - term.length) > maxDistance) continue;
-      for (const id of candidates) this.addTypo(term, mask, id, maxDistance);
+    const maxDist = term.length >= 6 ? 2 : 1;
+    for (const [len, candidates] of this.termsByLength) {
+      if (len > term.length) {
+        for (const c of candidates) if (c.startsWith(term)) this.scoreTerm(c, PREFIX_WEIGHT, add);
+      }
+      if (term.length >= 3 && Math.abs(len - term.length) <= maxDist) this.scoreTypoBucket(term, maxDist, candidates, add);
     }
   }
 
-  private addExtensions(term: string, mask: number, candidates: readonly number[]): void {
-    const { masks } = this.similarityTables();
-    for (const id of candidates) {
-      if ((mask & ~masks[id]) === 0 && this.termText(id).startsWith(term)) this.addRelevance(id, PREFIX_WEIGHT);
-    }
-  }
-
-  private addTypo(term: string, mask: number, id: number, maxDistance: number): void {
-    const other = this.similarityTables().masks[id];
-    if (bitCount(mask & ~other) > maxDistance || bitCount(other & ~mask) > maxDistance) return;
-    const candidate = this.termText(id);
-    if (candidate.startsWith(term)) return;
-    const distance = boundedDistance(term, candidate, maxDistance);
-    if (distance <= maxDistance) this.addRelevance(id, TYPO_WEIGHT / (1 + distance));
-  }
-
-  private addSharedLetterScores(terms: readonly string[]): void {
+  private scoreTrigrams(terms: readonly string[], add: (pos: number, delta: number) => void): void {
     const wanted = trigrams(terms);
-    this.tools.forEach(({ toolName, serverName, title = "", inputSchema }, position) => {
-      const names = [toolName, serverName, title, ...propertyNames(inputSchema)];
-      const offered = trigrams(tokenizeMcpSearchText(names.join(" ")));
+    for (let pos = 0; pos < this.tools.length; pos += 1) {
+      const { toolName, serverName, title = "", inputSchema } = this.tools[pos];
+      const offered = trigrams(tokenizeMcpSearchText([toolName, serverName, title, ...propertyNames(inputSchema)].join(" ")));
       let shared = 0;
-      for (const trigram of wanted) if (offered.has(trigram)) shared += 1;
+      for (const tg of wanted) if (offered.has(tg)) shared += 1;
       const overlap = shared / (wanted.size + offered.size - shared);
-      if (overlap >= MIN_TRIGRAM_OVERLAP) this.addScore(position, overlap / 2);
-    });
+      if (overlap >= MIN_TRIGRAM_OVERLAP) add(pos, overlap / 2);
+    }
   }
-}
-
-function roundScore(score: number): number {
-  return Math.round(score * 1_000) / 1_000;
 }
 
 /** Builds a search index over descriptors that no longer change and whose `utf8SchemaBytes` matches their schema. */
@@ -441,68 +253,68 @@ export function createMcpSearchIndex<T extends McpSearchableTool>(tools: readonl
 
 const bytesWithoutScore = new WeakMap<McpToolDescriptor, number>();
 
-function jsonBytes(value: Partial<SearchHit>): number {
-  return utf8ByteLength(JSON.stringify(value));
-}
-
-function packHit(
+function packPlainHit(
   { tool, score }: RankedTool<McpToolDescriptor>,
-  includeSchemas: boolean,
   remaining: number,
-): { hit: SearchHit; bytes: number; complete: boolean } | null {
-  const { serverId, serverName, toolName, canonicalName, title, description, inputSchema } = tool;
-  const { riskLevel, policyMode, utf8SchemaBytes } = tool;
-  const identity = { serverId, serverName, toolName, canonicalName, title, description };
-  const base: SearchHit = { ...identity, riskLevel, policyMode, score, utf8SchemaBytes };
+): { hit: SearchHit; bytes: number; complete: boolean; schema: JsonObject; schemaExtraBytes: number } | null {
+  const { serverId, serverName, toolName, canonicalName, title, description, inputSchema, riskLevel, policyMode, utf8SchemaBytes } = tool;
+  const base: SearchHit = { serverId, serverName, toolName, canonicalName, title, description, riskLevel, policyMode, score, utf8SchemaBytes };
   const scoreBytes = String(score).length;
-  let fixedBytes = bytesWithoutScore.get(tool);
-  if (fixedBytes === undefined) {
-    fixedBytes = jsonBytes(base) - scoreBytes;
-    bytesWithoutScore.set(tool, fixedBytes);
+  let fixed = bytesWithoutScore.get(tool);
+  if (fixed === undefined) {
+    fixed = utf8ByteLength(JSON.stringify(base)) - scoreBytes;
+    bytesWithoutScore.set(tool, fixed);
   }
-  const baseBytes = fixedBytes + scoreBytes;
-  const withSchema = baseBytes + INPUT_SCHEMA_KEY_BYTES + utf8SchemaBytes;
-  if (includeSchemas && withSchema <= remaining) {
-    base.inputSchema = inputSchema;
-    return { hit: base, bytes: withSchema, complete: true };
-  }
-  if (includeSchemas) base.schemaOmitted = true;
-  const plainBytes = baseBytes + (includeSchemas ? SCHEMA_OMITTED_BYTES : 0);
-  if (plainBytes <= remaining) return { hit: base, bytes: plainBytes, complete: !includeSchemas };
+  const baseBytes = fixed + scoreBytes;
+  const schemaExtraBytes = INPUT_SCHEMA_KEY_BYTES + utf8SchemaBytes;
+  if (baseBytes <= remaining) return { hit: base, bytes: baseBytes, complete: true, schema: inputSchema, schemaExtraBytes };
   const empty: SearchHit = { ...base, description: "", descriptionTruncated: true };
-  const emptyBytes = jsonBytes(empty);
+  const emptyBytes = utf8ByteLength(JSON.stringify(empty));
   if (emptyBytes > remaining) return null;
   let room = remaining - emptyBytes - ELLIPSIS.length;
   while (room > 0) {
     const kept = truncateUtf8Bytes(description, room);
     const hit = { ...empty, description: `${kept.text}${ELLIPSIS}` };
-    const bytes = jsonBytes(hit);
-    if (bytes <= remaining) return { hit, bytes, complete: false };
+    const bytes = utf8ByteLength(JSON.stringify(hit));
+    if (bytes <= remaining) return { hit, bytes, complete: false, schema: inputSchema, schemaExtraBytes };
     room = kept.byteLength - (bytes - remaining);
   }
-  return { hit: empty, bytes: emptyBytes, complete: false };
+  return { hit: empty, bytes: emptyBytes, complete: false, schema: inputSchema, schemaExtraBytes };
 }
 
-/** Searches an index and packs the best hits into a hard byte budget. */
+/** Searches an index and packs plain hits first so schemas never drop lower-ranked matches. */
 export function searchMcpTools(
   index: McpSearchIndex,
   request: McpRankRequest & { includeSchemas?: boolean; maxBytes?: number },
 ): McpSearchResult {
-  const { includeSchemas = false, limit = DEFAULT_LIMIT } = request;
+  const { includeSchemas = true, limit = DEFAULT_LIMIT } = request;
   const budget = request.maxBytes ?? (includeSchemas ? DEFAULT_SCHEMA_BUDGET_BYTES : Number.POSITIVE_INFINITY);
   const { matches, totalMatches } = index.rank({ ...request, limit });
-  const items: SearchHit[] = [];
+  const packed: Array<NonNullable<ReturnType<typeof packPlainHit>>> = [];
+  const reserve = includeSchemas ? SCHEMA_OMITTED_BYTES : 0;
   let usedBytes = 0;
   let truncated = totalMatches > limit;
   for (const match of matches) {
-    const packed = packHit(match, includeSchemas, budget - usedBytes);
-    if (!packed) {
+    const entry = packPlainHit(match, budget - usedBytes - reserve);
+    if (!entry) {
       truncated = true;
       continue;
     }
-    items.push(packed.hit);
-    usedBytes += packed.bytes;
-    truncated ||= !packed.complete;
+    packed.push(entry);
+    usedBytes += entry.bytes + reserve;
+    truncated ||= !entry.complete;
   }
-  return { items, totalMatches, usedBytes, maxBytes: Number.isFinite(budget) ? budget : usedBytes, truncated };
+  if (includeSchemas) {
+    for (const entry of packed) {
+      const extra = entry.schemaExtraBytes - SCHEMA_OMITTED_BYTES;
+      if (usedBytes + extra <= budget) {
+        entry.hit.inputSchema = entry.schema;
+        usedBytes += extra;
+      } else {
+        entry.hit.schemaOmitted = true;
+        truncated = true;
+      }
+    }
+  }
+  return { items: packed.map((e) => e.hit), totalMatches, usedBytes, maxBytes: Number.isFinite(budget) ? budget : usedBytes, truncated };
 }

@@ -169,3 +169,33 @@ export function extractMcpToolOutputText(result: z.infer<typeof mcpToolCallResul
   if (result.content.length > 0) return result.content.map(contentText).join("\n");
   return result.structuredContent === undefined ? "" : JSON.stringify(result.structuredContent);
 }
+
+const INLINE_MANIFEST_MAX_TOOLS = 20;
+const INLINE_MANIFEST_MAX_BYTES = 6_000;
+
+/**
+ * Formats a fenced prompt manifest for enabled MCP servers so models skip discovery turns.
+ * Small catalogs (<= 20 tools) inline compact schemas for 1-turn invocation; larger ones list server names and counts.
+ */
+export function formatMcpPromptManifest(
+  servers: ReadonlyArray<{ name: string; toolCount: number }>,
+  tools: ReadonlyArray<{ serverName: string; toolName: string; description: string; inputSchema: JsonObject; riskLevel: McpToolRiskLevel }>,
+  wrap: Wrap,
+): string {
+  if (servers.length === 0) return "";
+  if (tools.length > 0 && tools.length <= INLINE_MANIFEST_MAX_TOOLS) {
+    const inline = tools.map((t) => ({
+      serverName: t.serverName,
+      toolName: t.toolName,
+      risk: t.riskLevel,
+      description: shortenMcpText(t.description.replace(/\s+/g, " "), 160),
+      inputSchema: t.inputSchema,
+    }));
+    const raw = JSON.stringify(inline);
+    if (utf8ByteLength(raw) <= INLINE_MANIFEST_MAX_BYTES) {
+      return `Available external MCP tools (invoke directly without discovery):\n${wrap(raw)}`;
+    }
+  }
+  const summary = servers.map((s) => `${s.name} (${String(s.toolCount)} tools)`).join(", ");
+  return `Enabled external MCP servers: ${wrap(summary)}.`;
+}
