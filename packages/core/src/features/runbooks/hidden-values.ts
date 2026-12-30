@@ -105,6 +105,22 @@ export function withoutTypedLogins<T extends RunbookExecutionRecord>(run: T): T 
   return { ...run, steps };
 }
 
+/** The copy of the runbook that a run saves: no typed-in login in the headers of a step, also when another step repeats it. References stay readable. */
+export function stringifyRunContext(context: unknown): string {
+  const typed: string[] = [];
+  const json = JSON.stringify(context, (key, item: unknown) => {
+    if (key !== "headers" || !Array.isArray(item)) return item;
+    return item.map((header: JsonInputValue) => {
+      const shown = hideTypedLogin(header);
+      if (shown !== header) typed.push(...headerSecrets(header).filter((value) => !REFERENCE_ONLY.test(value)));
+      return shown;
+    });
+  });
+  const derivedValues = [...new Set(repeatedForms(typed))];
+  if (derivedValues.length === 0) return json;
+  return JSON.stringify(new SecureRedactor([{ key: "request", redaction: HIDDEN, derivedValues }]).redact(JSON.parse(json) as unknown));
+}
+
 /** JSON of runbooks or run steps as a model may see it: no step login, and no typed-in header or URL value that can be a secret. */
 export function stringifyForModel(value: unknown): string {
   return JSON.stringify(value, (key, item: unknown) => {
