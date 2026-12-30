@@ -281,6 +281,7 @@ export function UsageContent({ usage, accounts, timeZone }: UsageContentProps) {
       {view !== "limits" && (
         <UsageSegmented
           label={t("usage.range.label")}
+          tourId="usage-range"
           value={range}
           onChange={setRange}
           options={RANGES.map((value) => ({ value, label: rangeLabels[value].short }))}
@@ -288,6 +289,7 @@ export function UsageContent({ usage, accounts, timeZone }: UsageContentProps) {
       )}
       <UsageSegmented
         label={t("usage.view.label")}
+        tourId="usage-view"
         value={view}
         onChange={setView}
         options={[

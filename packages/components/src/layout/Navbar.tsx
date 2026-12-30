@@ -765,7 +765,7 @@ const Navbar: React.FC = () => {
         </button>
       </div>
 
-      <div className="px-3 pt-1"><PaletteSearchButton /></div>
+      <div data-tour="nav-search" className="px-3 pt-1"><PaletteSearchButton /></div>
 
       <div className="flex flex-col gap-1 px-3 pt-3 flex-grow overflow-y-auto">
         {visiblePrimary.map((item) => {

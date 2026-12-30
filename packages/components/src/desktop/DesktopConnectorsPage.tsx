@@ -44,7 +44,7 @@ export default function DesktopConnectorsPage() {
           {service !== null && (
             <ConnectorConnectionsPanel
               service={service}
-              emptyAction={<Button asChild><Link to="/app-settings#connectors">{t("settings.connectorConnections.openConnectors")}</Link></Button>}
+              emptyAction={<Button asChild><Link to="/app-settings#connectors" data-tour="connectors-install">{t("settings.connectorConnections.openConnectors")}</Link></Button>}
             />
           )}
         </div>

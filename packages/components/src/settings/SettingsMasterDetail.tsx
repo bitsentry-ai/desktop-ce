@@ -227,9 +227,9 @@ export function SettingsDetailHeader({
 }
 
 /** A titled run of rows inside the detail pane. */
-export function SettingsDetailGroup({ title, children }: { title: ReactNode; children: ReactNode }) {
+export function SettingsDetailGroup({ title, tourId, children }: { title: ReactNode; tourId?: string; children: ReactNode }) {
   return (
-    <section className="mt-2">
+    <section data-tour={tourId} className="mt-2">
       <h4 className="px-4 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground">{title}</h4>
       <div className="divide-y divide-border">{children}</div>
     </section>

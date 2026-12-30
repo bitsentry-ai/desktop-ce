@@ -57,21 +57,21 @@ export function McpAccessSettingsSection({ client }: { client: McpAccessClientPo
   const changePort = useMutation({ mutationFn: async () => { await client.changePort?.(); }, ...changed });
 
   return (
-    <section aria-labelledby="mcp-access-title" className="space-y-4">
+    <section aria-labelledby="mcp-access-title" data-tour="mcp-access" className="space-y-4">
       <div>
         <h3 id="mcp-access-title" className={settingsSectionTitleClass}>{t("settings.mcpAccess.title")}</h3>
         <p className={settingsDescriptionClass}>{t("settings.mcpAccess.description")}</p>
       </div>
       {access.isLoadingError && <FetchErrorState title={t("settings.mcpAccess.loadFailed")} error={access.error} onRetry={() => { void access.refetch(); }} />}
       {isPortTaken === true && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning)/0.06)] p-3 text-sm">
+        <div role="alert" data-tour="mcp-access-port" className="flex flex-wrap items-center gap-3 rounded-lg border border-[hsl(var(--warning)/0.35)] bg-[hsl(var(--warning)/0.06)] p-3 text-sm">
           <AlertTriangle className="size-4 shrink-0 text-[hsl(var(--warning-text))]" aria-hidden="true" />
           <p className="min-w-0 flex-1">{t("settings.mcpAccess.portTaken")}</p>
           {client.changePort && <Button type="button" variant="outline" size="sm" disabled={changePort.isPending} onClick={() => { changePort.mutate(); }}>{t("settings.mcpAccess.changePort")}</Button>}
         </div>
       )}
       {url !== null && keys.length > 0 && <CopyField label={t("settings.mcpServers.form.url")} value={url} />}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); create.mutate(); }}>
+      <form data-tour="mcp-access-create" className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); create.mutate(); }}>
         <div className="min-w-48 flex-1 space-y-1.5">
           <Label htmlFor="mcp-access-name">{t("settings.mcpAccess.name")}</Label>
           <Input id="mcp-access-name" value={name} maxLength={80} placeholder={t("settings.mcpAccess.nameExample")} onChange={(event) => { setName(event.target.value); }} />
@@ -94,7 +94,7 @@ export function McpAccessSettingsSection({ client }: { client: McpAccessClientPo
         </div>
       )}
       {keys.length > 0 && (
-        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+        <ul data-tour="mcp-access-keys" className="divide-y divide-border rounded-lg border border-border bg-card">
           {keys.map((key) => (
             <li key={key.id} className="flex items-center gap-3 px-4 py-3">
               <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
