@@ -20,14 +20,14 @@ export function CatalogGrid({ children }: { children: ReactNode }) {
   return <ul className="grid grid-cols-1 gap-x-8 gap-y-0.5 sm:grid-cols-2">{children}</ul>;
 }
 
-/** One catalog entry: a tile, its name, one line that says what it is for, and the buttons that set it up. */
+/** One catalog entry: a tile, its name, up to two lines that say what it is for, and the buttons that set it up. Where the text would get too narrow, the buttons move under it. */
 export function CatalogRow({ glyph, name, description, children }: { glyph: ReactNode; name: string; description: string; children: ReactNode }) {
-  return <li className={STATIC_ROW_CLASS}>
+  return <li className={`${STATIC_ROW_CLASS} flex-wrap`}>
     <RowGlyph className="text-xs font-semibold">{glyph}</RowGlyph>
-    <div className="min-w-0 flex-1">
+    <div className="min-w-40 flex-1">
       <p className="truncate text-sm font-medium leading-5 text-foreground">{name}</p>
-      {description !== "" && <p className="truncate text-[13px] leading-5 text-muted-foreground" title={description}>{description}</p>}
+      {description !== "" && <p className="line-clamp-2 text-[13px] leading-5 text-muted-foreground" title={description}>{description}</p>}
     </div>
-    <div className="flex shrink-0 items-center gap-1.5">{children}</div>
+    <div className="flex max-w-full flex-wrap items-center gap-1.5">{children}</div>
   </li>;
 }
