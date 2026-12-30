@@ -27,7 +27,7 @@ import {
 } from "./execution";
 import { applyRunbookLogFilter, RunbookLogFilterError } from "./log-filter";
 import { SecureRedactor } from "./redactor";
-import { hideUrlSecrets, modelVisibleSteps, stringifyForModel } from "./hidden-values";
+import { hideUrlSecrets, modelVisibleSteps, stringifyForModel, withoutTypedLogins } from "./hidden-values";
 import {
   isJsonBodyTemplate,
   TemplateResolver,
@@ -3268,12 +3268,12 @@ export class RunbookExecutionService {
   private snapshotForBoundary(
     session: RunbookExecutionSession,
   ): RunbookExecutionRecord {
-    return createSharedExecutionBoundarySnapshot(
+    return withoutTypedLogins(createSharedExecutionBoundarySnapshot(
       session.snapshot,
       session.redactedParameterValues,
       session.redactor,
       session.redactedStepCache,
-    );
+    ));
   }
 
   private normalizeParameterValues(
