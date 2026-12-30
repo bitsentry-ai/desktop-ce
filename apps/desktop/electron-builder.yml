@@ -15,6 +15,12 @@ asarUnpack:
   - node_modules/@napi-rs/keyring*/**/*
   - node_modules/better-sqlite3/build/Release/*.node
 
+electronFuses:
+  resetAdHocDarwinSignature: true
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
 # Build output
 directories:
   buildResources: assets

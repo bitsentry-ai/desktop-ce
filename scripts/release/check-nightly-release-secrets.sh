@@ -10,19 +10,24 @@ if [ -z "${MAC_CSC_LINK:-}" ] || \
   exit 1
 fi
 
+if [ -z "${APPLE_TEAM_ID:-}" ]; then
+  echo "Missing APPLE_TEAM_ID; the signature of the nightly cannot be checked without it." >&2
+  exit 1
+fi
+
 apple_secret_count=0
-for name in APPLE_ID APPLE_APP_PASSWORD APPLE_TEAM_ID; do
+for name in APPLE_ID APPLE_APP_PASSWORD; do
   if [ -n "${!name:-}" ]; then
     apple_secret_count=$((apple_secret_count + 1))
   fi
 done
 
-if [ "${apple_secret_count}" -ne 0 ] && [ "${apple_secret_count}" -ne 3 ]; then
-  echo "Apple notarization configuration is partial; provide APPLE_ID, APPLE_APP_PASSWORD, and APPLE_TEAM_ID together or omit all three." >&2
+if [ "${apple_secret_count}" -ne 0 ] && [ "${apple_secret_count}" -ne 2 ]; then
+  echo "Apple notarization configuration is partial; provide APPLE_ID and APPLE_APP_PASSWORD together or omit both." >&2
   exit 1
 fi
 
-if [ "${apple_secret_count}" -eq 3 ]; then
+if [ "${apple_secret_count}" -eq 2 ]; then
   echo "Apple notarization is enabled."
 else
   echo "Apple notarization is disabled explicitly; the signed artifact will still be verified before publishing."

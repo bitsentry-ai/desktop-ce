@@ -7,6 +7,9 @@ set -e
 arch="$1"
 artifact_arch="$2"
 electron_arch="$3"
+: "${CSC_LINK:?Missing macOS signing secret MAC_CSC_LINK}"
+: "${CSC_KEY_PASSWORD:?Missing macOS signing secret MAC_CSC_KEY_PASSWORD or MAC_CSC_PASSWORD}"
+: "${APPLE_TEAM_ID:?Missing macOS signing secret APPLE_TEAM_ID}"
 
 export DESKTOP_UPDATE_BASE_URL="${ARTIFACT_BASE_URL}/macos/${arch}"
 export DESKTOP_ARTIFACT_NAME="bitsentry-desktop-ce-\${version}-macos-${artifact_arch}.\${ext}"

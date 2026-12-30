@@ -4,6 +4,8 @@
 # The updater feed is the nightly's own GitHub prerelease, so a nightly never updates to another build.
 # Env: NIGHTLY_VERSION, NIGHTLY_TAG, GITHUB_REPOSITORY, CSC_*, APPLE_*.
 set -euo pipefail
+: "${CSC_LINK:?Missing macOS signing secret MAC_CSC_LINK}"
+: "${CSC_KEY_PASSWORD:?Missing macOS signing secret MAC_CSC_KEY_PASSWORD or MAC_CSC_PASSWORD}"
 node -e "const fs=require('node:fs'); const p='package.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.env.NIGHTLY_VERSION; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\\n')"
 pnpm run build:shared-cli
 pnpm run build:notarize-hook
