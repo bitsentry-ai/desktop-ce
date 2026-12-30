@@ -34,6 +34,7 @@ function run(script, args, env, { cwd = '', nodeFailsOn = '', files = {} } = {})
   }
   stub(bin, 'node', nodeFailsOn ? `case "$1" in *${nodeFailsOn}) exit 3;; esac` : '');
   stub(bin, 'npx', `printf 'signing after_sign=%s apple_id=%s apple_password=%s team=%s update_url=%s artifact=%s\\n' "$DESKTOP_ENABLE_AFTER_SIGN" "\${APPLE_ID-unset}" "\${APPLE_APP_PASSWORD-unset}" "\${APPLE_TEAM_ID-unset}" "$DESKTOP_UPDATE_BASE_URL" "$DESKTOP_ARTIFACT_NAME" >> "$CALL_LOG"`);
+  stub(bin, 'xcrun', 'exit "${STAPLER_EXIT:-0}"');
   stub(bin, 'gh', GH_STUB);
   stub(bin, 'aws', `printf 'checksums=%s/%s\\n' "$AWS_REQUEST_CHECKSUM_CALCULATION" "$AWS_RESPONSE_CHECKSUM_VALIDATION" >> "$CALL_LOG"`);
   for (const [file, content] of Object.entries(files)) {
@@ -104,6 +105,7 @@ test('metadata refuses stable releases off main and malformed versions', () => {
 const signing = (skip) =>
   run('../../scripts/release/package-ce-macos.sh', ['arm64', 'aarch64', 'arm64'], {
     ARTIFACT_BASE_URL: 'https://downloads.example/desktop-ce/beta/main',
+    BITSENTRY_RELEASE_CHANNEL: 'preview',
     SKIP_NOTARIZE_INPUT: skip,
     APPLE_ID: 'id',
     APPLE_APP_PASSWORD: 'password',
@@ -118,7 +120,7 @@ test('macOS packaging drops Apple credentials and the afterSign hook only when n
     'signing after_sign=false apple_id=unset apple_password=unset team=unset update_url=https://downloads.example/desktop-ce/beta/main/macos/arm64 artifact=bitsentry-desktop-ce-${version}-macos-aarch64.${ext}',
   ]);
   for (const notarize of ['false', '']) {
-    assert.match(signing(notarize).calls.at(-1), /^signing after_sign=true apple_id=id apple_password=password team=team /);
+    assert.match(signing(notarize).calls.at(-2), /^signing after_sign=true apple_id=id apple_password=password team=team /);
   }
 });
 
@@ -298,4 +300,25 @@ test('package:publish stops with a pointer to the manual release workflow before
   assert.match(result.stderr, /"Desktop CE Release \(Manual\)" GitHub Actions workflow/);
   assert.match(result.stderr, /\.github\/workflows\/desktop-ce-release\.yml in bitsentry-ai\/desktop-ce/);
   assert.ok(existsSync(path.join(repoRoot, '.github/workflows/desktop-ce-release.yml')));
+});
+
+test('beta and stable macOS builds fail without notarization', () => {
+  const build = (channel, skip, staplerExit = '0') =>
+    run('../../scripts/release/package-ce-macos.sh', ['arm64', 'aarch64', 'arm64'], {
+      ARTIFACT_BASE_URL: 'https://downloads.example/desktop-ce/beta/main',
+      BITSENTRY_RELEASE_CHANNEL: channel,
+      SKIP_NOTARIZE_INPUT: skip,
+      STAPLER_EXIT: staplerExit,
+      CSC_LINK: 'link',
+      CSC_KEY_PASSWORD: 'kpw',
+      APPLE_TEAM_ID: 'team',
+    }, { cwd: 'apps/desktop' });
+  for (const channel of ['beta', 'stable']) {
+    const skipped = build(channel, 'true');
+    assert.equal(skipped.status, 1);
+    assert.deepEqual(skipped.calls, []);
+    assert.match(skipped.stderr, new RegExp(`A ${channel} macOS build must be notarized`));
+    assert.equal(build(channel, 'false').status, 0);
+    assert.notEqual(build(channel, 'false', '65').status, 0);
+  }
 });

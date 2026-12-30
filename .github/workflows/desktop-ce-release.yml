@@ -31,9 +31,9 @@ on:
         type: string
         default: ''
       skip_notarize:
-        description: Skip macOS notarization
+        description: Skip macOS notarization (preview only)
         type: boolean
-        default: true
+        default: false
       posthog_host:
         description: PostHog ingestion host for the desktop build
         required: true
