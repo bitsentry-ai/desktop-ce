@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
 
-import { statusPillBaseClass } from "../lib/plainText";
-import { cn } from "../lib/utils";
 import { findLastAgentMessageIndex } from "./runtimeProjection";
 import { isTurnStalled } from "./turnTimelineRows";
 import type { ChatMessage } from "./types";
@@ -13,7 +11,7 @@ import type { ChatMessage } from "./types";
 const STALL_CHECK_INTERVAL_MS = 60_000;
 
 /**
- * The incident header's status. When the latest reply stopped making progress, a "Latest reply stalled" pill leads the
+ * The incident header's status. When the latest reply stopped making progress, a warning icon named "Latest reply stalled" leads the
  * incident's own status (`children`): the incident's lifecycle and the reply's state are separate facts, so both show,
  * and the one that needs attention comes first.
  * The conversation's stalled row carries the detail and Stop. Only this badge re-renders on its minute clock, and only
@@ -26,16 +24,12 @@ export function ResponseStalledBadge({ messages, children }: { messages: readonl
   const nowMs = useNow(running ? STALL_CHECK_INTERVAL_MS : null);
 
   if (latest?.kind !== "agent" || !isTurnStalled(latest, nowMs)) return <>{children}</>;
+  const label = t("common.incidentDetail.responseStalled");
   return (
-    <span className="flex flex-wrap items-center gap-2">
-      <span
-        className={cn(
-          statusPillBaseClass,
-          "gap-1 border border-[hsl(var(--warning)/0.35)] font-semibold before:hidden bg-[hsl(var(--warning)/0.1)] text-[hsl(var(--warning-text))]",
-        )}
-      >
-        <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
-        {t("common.incidentDetail.responseStalled")}
+    <span className="flex items-center gap-2">
+      <span title={label} className="flex size-6 shrink-0 items-center justify-center text-[hsl(var(--warning-text))]">
+        <TriangleAlert aria-hidden="true" className="size-4" />
+        <span className="sr-only">{label}</span>
       </span>
       {children}
     </span>
