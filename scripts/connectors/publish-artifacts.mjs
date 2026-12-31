@@ -1,18 +1,14 @@
 #!/usr/bin/env node
 
 import { readFile, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 const workspaceRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
-const desktopRequire = createRequire(
-  path.join(workspaceRoot, "apps", "desktop", "package.json"),
-);
-const { PutObjectCommand, S3Client } = desktopRequire("@aws-sdk/client-s3");
 const artifactRoot = path.join(workspaceRoot, "build", "connectors");
 const dryRun = process.argv.includes("--dry-run");
 const requiredEnvNames = [

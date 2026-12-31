@@ -75,14 +75,12 @@ test('metadata maps each channel to its prefix and publication flag', () => {
     release_display_version: 'v0.2.0',
     release_channel: 'stable',
     artifact_prefix: 'desktop-ce/releases',
-    artifact_version_segment: 'desktop-ce-v0.2.0',
     artifact_base_url: 'https://downloads.example/desktop-ce/releases',
     publish_release_metadata: 'true',
     asset_base_url: 'https://github.com/bitsentry-ai/desktop-ce/releases/download/desktop-ce-v0.2.0',
   });
   const beta = metadata('beta', 'feat/a:b@c').outputs;
   assert.equal(beta.artifact_prefix, 'desktop-ce/beta/feat-a-b-c');
-  assert.equal(beta.artifact_version_segment, SHA);
   assert.equal(beta.publish_release_metadata, 'true');
   assert.equal(beta.asset_base_url, 'https://github.com/bitsentry-ai/desktop-ce/releases/download/desktop-ce-v0.2.0');
   const preview = metadata('preview', 'main').outputs;
@@ -127,8 +125,6 @@ const TAG = 'desktop-ce-v0.2.0';
 const ASSET_BASE_URL = `https://github.com/${REPO}/releases/download/${TAG}`;
 const releaseEnv = (channel, env = {}) => ({
   BITSENTRY_RELEASE_CHANNEL: channel,
-  ARTIFACT_PREFIX: 'desktop-ce/beta/main',
-  ARTIFACT_VERSION_SEGMENT: SHA,
   ASSET_BASE_URL,
   RELEASE_TAG: TAG,
   GITHUB_REPOSITORY: REPO,
@@ -136,13 +132,11 @@ const releaseEnv = (channel, env = {}) => ({
   ...env,
 });
 const verify = 'node apps/desktop/scripts/dist/verify-update-manifest.js';
-const upload = 'node apps/desktop/scripts/dist/upload-r2-artifacts.js';
 const build = 'apps/desktop/release/build';
 const draftCheck = `gh release view ${TAG} --repo ${REPO} --json isDraft --jq .isDraft`;
-const prune = (platform) => `node apps/desktop/scripts/dist/prune-r2-channel.js --channel-dir desktop-ce/beta/main/${platform} --keep-segment ${SHA} --grace-hours 1`;
 
 test('macOS beta files go to the GitHub release after the feed is checked to point there, and nothing goes to R2', () => {
-  const beta = run('scripts/release/upload-ce-macos-artifacts.sh', ['x64', 'x86_64', '0.2.0'], releaseEnv('beta'));
+  const beta = run('scripts/release/upload-ce-macos-artifacts.sh', ['x86_64', '0.2.0'], releaseEnv('beta'));
   const files = ['dmg', 'zip', 'dmg.blockmap', 'zip.blockmap'].map((ext) => `${build}/bitsentry-desktop-ce-0.2.0-macos-x86_64.${ext}`).join(' ');
   assert.equal(beta.status, 0);
   assert.deepEqual(beta.calls, [
@@ -153,18 +147,20 @@ test('macOS beta files go to the GitHub release after the feed is checked to poi
 });
 
 test('files on a published release are never replaced', () => {
-  const published = run('scripts/release/upload-ce-linux-artifacts.sh', ['x64', 'x86_64', 'latest-linux.yml', '0.2.0'], releaseEnv('stable', { GH_IS_DRAFT: 'false' }));
+  const published = run('scripts/release/upload-ce-linux-artifacts.sh', ['x86_64', 'latest-linux.yml', '0.2.0'], releaseEnv('stable', { GH_IS_DRAFT: 'false' }));
   assert.equal(published.calls.at(-1), `gh release upload ${TAG} ${build}/bitsentry-desktop-ce-0.2.0-linux-x86_64.AppImage --repo ${REPO}`);
 });
 
-test('macOS previews go to R2 with the raw manifest, then older previews of the branch are deleted', () => {
-  const preview = run('scripts/release/upload-ce-macos-artifacts.sh', ['x64', 'x86_64', '0.2.0'], releaseEnv('preview'));
-  const files = ['dmg', 'zip', 'dmg.blockmap', 'zip.blockmap', 'latest-mac.yml'].map((ext) => `--include ${ext === 'latest-mac.yml' ? ext : `bitsentry-desktop-ce-0.2.0-macos-x86_64.${ext}`}`).join(' ');
-  assert.deepEqual(preview.calls, [
-    `${verify} --manifest ${build}/latest-mac.yml --artifact-root ${build} --required-artifact-prefix bitsentry-desktop-ce-`,
-    `${upload} --root ${build} --prefix desktop-ce/beta/main/macos/x64/${SHA} ${files} --if-no-files-found error`,
-    prune('macos/x64'),
-  ]);
+test('previews are verified and nothing is uploaded', () => {
+  for (const [script, args, manifest] of [
+    ['upload-ce-macos-artifacts.sh', ['x86_64', '0.2.0'], 'latest-mac.yml'],
+    ['upload-ce-windows-artifacts.sh', ['0.2.0'], 'latest.yml'],
+    ['upload-ce-linux-artifacts.sh', ['aarch64', 'latest-linux-arm64.yml', '0.2.0'], 'latest-linux-arm64.yml'],
+  ]) {
+    const preview = run(`scripts/release/${script}`, args, releaseEnv('preview'));
+    assert.equal(preview.status, 0, script);
+    assert.deepEqual(preview.calls, [`${verify} --manifest ${build}/${manifest} --artifact-root ${build} --required-artifact-prefix bitsentry-desktop-ce-`], script);
+  }
 });
 
 const exe = 'bitsentry-desktop-ce-0.2.0-windows-x86_64.exe';
@@ -183,31 +179,18 @@ test('Windows release files are downloaded back from GitHub and compared with th
   assert.match(mismatch.stderr, /does not match the local build; the feed was not published/);
 });
 
-test('Windows previews verify the uploaded R2 objects, then delete older previews of the branch', () => {
-  const preview = windows('preview');
-  assert.equal(preview.status, 0);
-  assert.equal(preview.calls[2], `node apps/desktop/scripts/dist/verify-r2-artifacts.js --manifest ${build}/latest.yml --object-prefix desktop-ce/beta/main/windows/x64/${SHA} --exe ${build}/${exe} --blockmap ${build}/${exe}.blockmap`);
-  assert.equal(preview.calls[3], `${upload} --root ${build} --prefix desktop-ce/beta/main/windows/x64/${SHA} --include latest.yml --if-no-files-found error`);
-  assert.equal(preview.calls[4], prune('windows/x64'));
-});
-
 test('Linux uses the per-architecture feed manifest', () => {
-  const beta = run('scripts/release/upload-ce-linux-artifacts.sh', ['arm64', 'aarch64', 'latest-linux-arm64.yml', '0.2.0'], releaseEnv('beta'));
+  const beta = run('scripts/release/upload-ce-linux-artifacts.sh', ['aarch64', 'latest-linux-arm64.yml', '0.2.0'], releaseEnv('beta'));
   assert.equal(beta.calls[0], `${verify} --manifest ${build}/channel-feed/latest-linux-arm64.yml --artifact-root ${build} --required-artifact-prefix bitsentry-desktop-ce- --required-path-prefix ${ASSET_BASE_URL}`);
   assert.equal(beta.calls.at(-1), `gh release upload ${TAG} ${build}/bitsentry-desktop-ce-0.2.0-linux-aarch64.AppImage --repo ${REPO} --clobber`);
-  const preview = run('scripts/release/upload-ce-linux-artifacts.sh', ['arm64', 'aarch64', 'latest-linux-arm64.yml', '0.2.0'], releaseEnv('preview'));
-  assert.deepEqual(preview.calls.slice(1), [
-    `${upload} --root ${build} --prefix desktop-ce/beta/main/linux/arm64/${SHA} --include bitsentry-desktop-ce-0.2.0-linux-aarch64.AppImage --include latest-linux-arm64.yml --if-no-files-found error`,
-    prune('linux/arm64'),
-  ]);
 });
 
 test('uploads stop before any upload when manifest verification fails', () => {
   for (const channel of ['beta', 'preview']) {
     for (const [script, args] of [
-      ['upload-ce-macos-artifacts.sh', ['arm64', 'aarch64', '0.2.0']],
+      ['upload-ce-macos-artifacts.sh', ['aarch64', '0.2.0']],
       ['upload-ce-windows-artifacts.sh', ['0.2.0']],
-      ['upload-ce-linux-artifacts.sh', ['x64', 'x86_64', 'latest-linux.yml', '0.2.0']],
+      ['upload-ce-linux-artifacts.sh', ['x86_64', 'latest-linux.yml', '0.2.0']],
     ]) {
       const result = run(`scripts/release/${script}`, args, releaseEnv(channel), { nodeFailsOn: 'verify-update-manifest.js' });
       assert.equal(result.status, 3, `${channel} ${script}`);

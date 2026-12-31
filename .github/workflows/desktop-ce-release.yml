@@ -58,7 +58,6 @@ jobs:
       release_display_version: ${{ steps.metadata.outputs.release_display_version }}
       release_channel: ${{ steps.metadata.outputs.release_channel }}
       artifact_prefix: ${{ steps.metadata.outputs.artifact_prefix }}
-      artifact_version_segment: ${{ steps.metadata.outputs.artifact_version_segment }}
       artifact_base_url: ${{ steps.metadata.outputs.artifact_base_url }}
       publish_release_metadata: ${{ steps.metadata.outputs.publish_release_metadata }}
       asset_base_url: ${{ steps.metadata.outputs.asset_base_url }}
@@ -97,8 +96,6 @@ jobs:
     timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
-      ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
-      ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
       ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
       RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
@@ -134,7 +131,7 @@ jobs:
       - name: Use the current release scripts for an older version
         if: github.event.inputs.source_tag != ''
         shell: bash
-        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{prune-r2-channel,rewrite-update-manifest,verify-update-manifest}.ts
+        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{rewrite-update-manifest,verify-update-manifest}.ts
 
       - name: Checkout CE package submodules
         shell: bash
@@ -207,12 +204,19 @@ jobs:
       - name: Upload CE macOS artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
-        run: bash scripts/release/upload-ce-macos-artifacts.sh "${{ matrix.arch }}" "${{ matrix.artifact_arch }}" "${{ needs.resolve-release-metadata.outputs.release_version }}"
+        run: bash scripts/release/upload-ce-macos-artifacts.sh "${{ matrix.artifact_arch }}" "${{ needs.resolve-release-metadata.outputs.release_version }}"
+
+      - name: Keep the CE macOS preview on this run
+        if: env.BITSENTRY_RELEASE_CHANNEL == 'preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ce-preview-macos-${{ matrix.arch }}
+          path: |
+            apps/desktop/release/build/bitsentry-desktop-ce-*.dmg
+            apps/desktop/release/build/bitsentry-desktop-ce-*.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Hand the CE macOS feed to the publish job
         if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
@@ -233,8 +237,6 @@ jobs:
     timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
-      ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
-      ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
       ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
       RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
@@ -252,7 +254,7 @@ jobs:
       - name: Use the current release scripts for an older version
         if: github.event.inputs.source_tag != ''
         shell: bash
-        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{prune-r2-channel,rewrite-update-manifest,verify-update-manifest}.ts
+        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{rewrite-update-manifest,verify-update-manifest}.ts
 
       - name: Checkout CE package submodules
         shell: bash
@@ -315,12 +317,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
         run: bash scripts/release/upload-ce-windows-artifacts.sh "${{ needs.resolve-release-metadata.outputs.release_version }}"
+
+      - name: Keep the CE Windows preview on this run
+        if: env.BITSENTRY_RELEASE_CHANNEL == 'preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ce-preview-windows-x64
+          path: |
+            apps/desktop/release/build/bitsentry-desktop-ce-*.exe
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Hand the CE Windows feed to the publish job
         if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
@@ -341,8 +349,6 @@ jobs:
     timeout-minutes: 45
     env:
       CE_RELEASE_VERSION: ${{ needs.resolve-release-metadata.outputs.release_version }}
-      ARTIFACT_PREFIX: ${{ needs.resolve-release-metadata.outputs.artifact_prefix }}
-      ARTIFACT_VERSION_SEGMENT: ${{ needs.resolve-release-metadata.outputs.artifact_version_segment }}
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
       ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
       RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
@@ -372,7 +378,7 @@ jobs:
       - name: Use the current release scripts for an older version
         if: github.event.inputs.source_tag != ''
         shell: bash
-        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{prune-r2-channel,rewrite-update-manifest,verify-update-manifest}.ts
+        run: git checkout "$GITHUB_SHA" -- scripts/release apps/desktop/scripts/{rewrite-update-manifest,verify-update-manifest}.ts
 
       - name: Checkout CE package submodules
         shell: bash
@@ -440,12 +446,18 @@ jobs:
       - name: Upload CE Linux artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
-        run: bash scripts/release/upload-ce-linux-artifacts.sh "${{ matrix.arch }}" "${{ matrix.artifact_arch }}" "${{ matrix.update_manifest }}" "${{ needs.resolve-release-metadata.outputs.release_version }}"
+        run: bash scripts/release/upload-ce-linux-artifacts.sh "${{ matrix.artifact_arch }}" "${{ matrix.update_manifest }}" "${{ needs.resolve-release-metadata.outputs.release_version }}"
+
+      - name: Keep the CE Linux preview on this run
+        if: env.BITSENTRY_RELEASE_CHANNEL == 'preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ce-preview-linux-${{ matrix.arch }}
+          path: |
+            apps/desktop/release/build/bitsentry-desktop-ce-*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
 
       - name: Hand the CE Linux feed to the publish job
         if: env.BITSENTRY_RELEASE_CHANNEL != 'preview'
