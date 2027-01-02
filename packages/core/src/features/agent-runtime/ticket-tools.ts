@@ -6,6 +6,7 @@ import { runConnectorTool } from "./connector-tools";
 import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../connectors/itop-ticket-mapping";
 import { readItopTicketState } from "../connectors/read-itop-ticket-state";
 import { attributeName, oqlString, resolveTicketLookups } from "./resolve-ticket-lookups";
+import { refuseUnfilledPublicLogPlaceholders } from "./refuse-unfilled-public-log-placeholders";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../connectors/customer-reports";
 import type { ToolResult } from "./types";
 import type { ConnectorResource } from "../connectors/connector-resources";
@@ -187,6 +188,8 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
   if (report !== undefined && !("channel" in report)) return report;
   const request = mutationRequest(resolved, mapping, report);
   if (!("actionId" in request)) return request;
+  const placeholderRefusal = refuseUnfilledPublicLogPlaceholders(request.input.fields, itopPublicLogFields(mapping));
+  if (placeholderRefusal !== undefined) return placeholderRefusal;
   const { allowedStates, ...unresolvedAction } = request;
   const suppliedFields = unresolvedAction.input.fields;
   let action = unresolvedAction;

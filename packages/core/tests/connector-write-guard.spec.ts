@@ -96,6 +96,17 @@ describe('generic iTop write proposals', () => {
     })
   })
 
+  it('refuses a generic public log update that still carries a template placeholder', async () => {
+    const reply = (message: string) => ({ class: 'UserRequest', id: 12, fields: { public_log: { add_item: { message, format: 'text' } } } })
+
+    await expect(proposeWrite(unmappedConnection, 'update_object', reply('Tiket Anda (Nomor Tiket) sedang kami proses.'))).resolves.toEqual({
+      error: expect.objectContaining({ code: 'UNFILLED_TEMPLATE_PLACEHOLDER', placeholders: ['(Nomor Tiket)'] }), preview: undefined,
+    })
+    await expect(proposeWrite(unmappedConnection, 'update_object', reply('Tiket Anda R-000012 sedang kami proses.'))).resolves.toMatchObject({
+      error: undefined, preview: { status: 'preview', requiresApproval: true },
+    })
+  })
+
   it('still lets ticket_operation propose a write on the mapped class', async () => {
     const result = await executeHostTool(context(), 'ticket_operation', {
       connectionId: mappedConnection, operation: 'create', fields: { title: 'API outage' },

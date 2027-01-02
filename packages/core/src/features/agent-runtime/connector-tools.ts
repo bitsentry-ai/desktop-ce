@@ -4,7 +4,8 @@ import { z } from "zod";
 import { buildConnectorInputSchema } from "@bitsentry/connector-sdk";
 import type { DesktopConnectorDescriptor, DesktopConnectorExecutionResult } from "../connectors/connectors.types";
 import type { ConnectorConnection } from "../connectors/connector-connections";
-import { isItopParentTicketClass, isItopTicketClass, type TicketWriteOperation } from "../connectors/itop-ticket-mapping";
+import { isItopParentTicketClass, isItopTicketClass, itopPublicLogFields, type TicketWriteOperation } from "../connectors/itop-ticket-mapping";
+import { refuseUnfilledPublicLogPlaceholders } from "./refuse-unfilled-public-log-placeholders";
 import type { ToolResult } from "./types";
 import { OrchestrationError } from "./shared/effect-orchestration";
 import { CustomerReportLinkError } from "../connectors/customer-reports";
@@ -125,6 +126,11 @@ export async function runConnectorTool(
 function writeProposal(port: ConnectorToolsPort, connection: ConnectorConnection, request: ConnectorActionInput, options: ConnectorToolOptions): Promise<ToolResult> | ToolResult {
   const stale = staleUpdateRefusal(connection, request);
   if (stale !== undefined) return stale;
+  if (connection.connectorId === "itop") {
+    const publicFields = connection.ticketMapping === undefined ? ["public_log"] : itopPublicLogFields(connection.ticketMapping);
+    const placeholderRefusal = refuseUnfilledPublicLogPlaceholders(request.input.fields, publicFields);
+    if (placeholderRefusal !== undefined) return placeholderRefusal;
+  }
   if (port.proposeWrite !== undefined) return saveProposal(port.proposeWrite, request, { ticketOperation: options.ticketOperation, ...(options.customerReportId === undefined ? {} : { customerReportId: options.customerReportId }) });
   return { output: JSON.stringify({
     status: "preview", requiresApproval: true, connectionId: connection.id,
