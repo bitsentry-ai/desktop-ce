@@ -30,11 +30,15 @@ const mappings = {
   }),
 }
 // Remote tickets per connection; staging keeps its lifecycle in `state`, not `status`.
-const tickets = new Map([
-  [production, new Map([
+const tickets = new Map<string, Map<number, JsonInputObject>>([
+  [production, new Map<number, JsonInputObject>([
     [12, { status: 'resolved' }],
     [13, { status: 'new' }],
     [14, { status: 'assigned' }],
+    [15, { status: 'new', request_type: 'incident', team_id: '3', agent_id: '2' }],
+    [16, { status: 'new', request_type: '' }],
+    [17, { status: 'new', request_type: '0' }],
+    [18, { status: 'new', request_type: ['incident'] }],
   ])],
   [staging, new Map([[12, { state: 'done', status: 'new' }]])],
 ])
@@ -338,6 +342,72 @@ const stored = (connectionId: string, externalId: string, state: ConnectorResour
   url: `https://itop.example/pages/UI.php?operation=details&class=UserRequest&id=${externalId}`, title: 'Disk full', state, observedAt: '2026-09-30T09:00:00.000Z',
 })
 const assign = { operation: 'assign', ticketId: 'R-000013', fields: { agent: 14 } }
+
+describe('required fields of an assignment', () => {
+  // Requires what the pilot iTop requires: the request type under its own name, the team and the agent by alias.
+  const needsRequestType = (context: HostToolContext) => {
+    const { connectorConnections } = context
+    if (connectorConnections === undefined) throw new Error('The fake iTop has no connections')
+    const list = async () => (await connectorConnections.list()).map((connection) => ({
+      ...connection,
+      ticketMapping: itopTicketMappingSchema.parse({
+        ...mappings[production], fields: { ...mappings[production].fields, team: 'team_id' },
+        requiredFields: { ...noRequiredFields, assign: ['request_type', 'team', 'agent'], resolve: ['request_type'] },
+      }),
+    }))
+    return { ...context, connectorConnections: { ...connectorConnections, list } }
+  }
+  const assign = { connectionId: production, operation: 'assign', ticketId: '15', fields: { team: 7, agent: 14 } }
+
+  it('keeps the value the ticket already has, so the engineer is not asked for it', async () => {
+    const { context } = remote()
+
+    const { error, preview } = await run(needsRequestType(context), assign)
+
+    expect(error).toBeUndefined()
+    expect(preview).toMatchObject({ status: 'preview', input: { id: 15, stimulus: 'ev_assign', fields: { request_type: 'incident', team_id: 7, agent_id: 14 } } })
+  })
+
+  it('never replaces a value the engineer gave', async () => {
+    const { context } = remote()
+
+    const { preview } = await run(needsRequestType(context), { ...assign, fields: { ...assign.fields, request_type: 'service_request' } })
+
+    expect(preview).toMatchObject({ input: { fields: { request_type: 'service_request' } } })
+  })
+
+  it('never takes the team or the agent from the ticket, because the assignment decides them', async () => {
+    const { context } = remote()
+
+    await expect(run(needsRequestType(context), { ...assign, fields: {} })).resolves.toEqual({
+      error: expect.objectContaining({ code: 'CLARIFICATION_REQUIRED', fields: ['team', 'agent'] }), preview: undefined,
+    })
+  })
+
+  it.each([['empty', '16'], ['an unset link', '17'], ['a list', '18'], ['absent', '13'], ['unreadable', '99']])('still asks when the value on the ticket is %s', async (_case, ticketId) => {
+    const { context } = remote()
+
+    await expect(run(needsRequestType(context), { ...assign, ticketId })).resolves.toEqual({
+      error: expect.objectContaining({ code: 'CLARIFICATION_REQUIRED', fields: ['request_type'] }), preview: undefined,
+    })
+  })
+
+  it('still asks for a required field of any other operation', async () => {
+    const { context } = remote()
+
+    await expect(run(needsRequestType(context), { connectionId: production, operation: 'resolve', ticketId: '15' })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED', fields: ['request_type'] },
+    })
+  })
+
+  it('asks the agent to read a ticket named by reference before it asks the engineer for fields', async () => {
+    const { context } = remote()
+
+    await expect(run(needsRequestType(context), { ...assign, ticketId: 'R-000015' })).resolves.toMatchObject({
+      error: { code: 'CLARIFICATION_REQUIRED', fields: ['ticketId'] },
+    })
+  })
+})
 
 describe('a ticket reference in a write', () => {
   it('writes to the class a linked reference was read with, and never to another class', async () => {
