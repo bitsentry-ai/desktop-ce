@@ -34,11 +34,6 @@ on:
         description: Skip macOS notarization (preview only)
         type: boolean
         default: false
-      posthog_host:
-        description: PostHog ingestion host for the desktop build
-        required: true
-        type: string
-        default: https://eu.i.posthog.com
 
 concurrency:
   group: desktop-ce-release-${{ github.event.inputs.release_targets }}-${{ github.ref_name }}-${{ github.event.inputs.source_tag }}
@@ -65,6 +60,16 @@ jobs:
       contents: write
 
     steps:
+      - name: Check that the telemetry settings exist
+        env:
+          POSTHOG_KEY: ${{ vars.BITSENTRY_POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.BITSENTRY_POSTHOG_HOST }}
+          SENTRY_DSN: ${{ vars.BITSENTRY_SENTRY_DSN }}
+        run: |
+          : "${POSTHOG_KEY:?Set the repository variable BITSENTRY_POSTHOG_KEY}"
+          : "${POSTHOG_HOST:?Set the repository variable BITSENTRY_POSTHOG_HOST}"
+          : "${SENTRY_DSN:?Set the repository variable BITSENTRY_SENTRY_DSN}"
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -99,9 +104,9 @@ jobs:
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
       ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
       RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
-      BITSENTRY_POSTHOG_KEY: ${{ secrets.BITSENTRY_POSTHOG_KEY }}
-      BITSENTRY_POSTHOG_HOST: ${{ github.event.inputs.posthog_host || vars.BITSENTRY_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
-      BITSENTRY_SENTRY_DSN: ${{ secrets.BITSENTRY_SENTRY_DSN }}
+      BITSENTRY_POSTHOG_KEY: ${{ vars.BITSENTRY_POSTHOG_KEY }}
+      BITSENTRY_POSTHOG_HOST: ${{ vars.BITSENTRY_POSTHOG_HOST }}
+      BITSENTRY_SENTRY_DSN: ${{ vars.BITSENTRY_SENTRY_DSN }}
       BITSENTRY_RELEASE_CHANNEL: ${{ needs.resolve-release-metadata.outputs.release_channel }}
       SKIP_NOTARIZE_INPUT: ${{ github.event.inputs.skip_notarize }}
     strategy:
@@ -240,9 +245,9 @@ jobs:
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
       ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
       RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
-      BITSENTRY_POSTHOG_KEY: ${{ secrets.BITSENTRY_POSTHOG_KEY }}
-      BITSENTRY_POSTHOG_HOST: ${{ github.event.inputs.posthog_host || vars.BITSENTRY_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
-      BITSENTRY_SENTRY_DSN: ${{ secrets.BITSENTRY_SENTRY_DSN }}
+      BITSENTRY_POSTHOG_KEY: ${{ vars.BITSENTRY_POSTHOG_KEY }}
+      BITSENTRY_POSTHOG_HOST: ${{ vars.BITSENTRY_POSTHOG_HOST }}
+      BITSENTRY_SENTRY_DSN: ${{ vars.BITSENTRY_SENTRY_DSN }}
       BITSENTRY_RELEASE_CHANNEL: ${{ needs.resolve-release-metadata.outputs.release_channel }}
     steps:
       - name: Checkout repository
@@ -352,9 +357,9 @@ jobs:
       ARTIFACT_BASE_URL: ${{ needs.resolve-release-metadata.outputs.artifact_base_url }}
       ASSET_BASE_URL: ${{ needs.resolve-release-metadata.outputs.asset_base_url }}
       RELEASE_TAG: ${{ needs.resolve-release-metadata.outputs.release_tag }}
-      BITSENTRY_POSTHOG_KEY: ${{ secrets.BITSENTRY_POSTHOG_KEY }}
-      BITSENTRY_POSTHOG_HOST: ${{ github.event.inputs.posthog_host || vars.BITSENTRY_POSTHOG_HOST || 'https://eu.i.posthog.com' }}
-      BITSENTRY_SENTRY_DSN: ${{ secrets.BITSENTRY_SENTRY_DSN }}
+      BITSENTRY_POSTHOG_KEY: ${{ vars.BITSENTRY_POSTHOG_KEY }}
+      BITSENTRY_POSTHOG_HOST: ${{ vars.BITSENTRY_POSTHOG_HOST }}
+      BITSENTRY_SENTRY_DSN: ${{ vars.BITSENTRY_SENTRY_DSN }}
       BITSENTRY_RELEASE_CHANNEL: ${{ needs.resolve-release-metadata.outputs.release_channel }}
     strategy:
       fail-fast: false
