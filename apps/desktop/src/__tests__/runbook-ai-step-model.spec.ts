@@ -9,7 +9,7 @@ function canSaveModel(modelId: string, llmModelOptions: RenderStateInput['llmMod
     action: { id: 'step-1', type: 'llm', title: 'Summarize', llmProviderKey: 'openrouter', llmModel: modelId },
     modelDropdownOpen: false,
     validErrorSourceIds: new Set(),
-    validPluginActionIdsByPluginId: new Map(),
+    validConnectorActionIdsByConnectorId: new Map(),
     llmModelOptions,
     selectableLlmProviderCount: 1,
     llmProviderLabelsByKey: { openrouter: 'OpenRouter' },

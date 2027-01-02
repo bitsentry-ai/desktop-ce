@@ -59,31 +59,6 @@
     background-color: hsl(var(--scrollbar-thumb-hover));
   }
 
-  /* Custom component styles */
-  .gauge-ring {
-    stroke-linecap: round;
-    transform-origin: center;
-    transform: rotate(-90deg);
-    transition: stroke-dashoffset 0.5s;
-  }
-
-  /* Sparkline styles */
-  .sparkline {
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    fill: none;
-  }
-
-  .sparkline-area {
-    opacity: 0.2;
-  }
-
-  /* Data card styles */
-  .data-card {
-    @apply bg-card rounded-md border border-border transition-colors duration-200;
-  }
-
   /* Window drag region (frameless titlebar) */
   .drag-region,
   .bs-page-header {
@@ -122,7 +97,7 @@
     }
 
     /* Items reach 8px further into the rail's padding on each side, so a
-       label such as "Integrations" fits under its icon without an ellipsis. */
+       label such as "Connectors" fits under its icon without an ellipsis. */
     .bs-sidebar:not([data-expanded="true"]) .nav-item {
       position: relative;
       flex-direction: column;
@@ -275,50 +250,6 @@
     flex-shrink: 0;
     justify-content: center;
     padding: 0;
-  }
-
-  /* Severity pills — subtle tinted backgrounds with colored text */
-  .severity-critical {
-    @apply bg-foreground font-semibold text-background;
-  }
-
-  .severity-high {
-    @apply bg-foreground/10 font-semibold text-foreground;
-  }
-
-  .severity-medium {
-    @apply bg-muted text-foreground;
-  }
-
-  .severity-low {
-    @apply bg-secondary text-muted-foreground;
-  }
-
-  .severity-info {
-    @apply bg-secondary text-muted-foreground;
-  }
-
-  /* Custom scrollbar styles for threat list */
-  .threat-list-scrollable {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border)) transparent;
-  }
-
-  .threat-list-scrollable::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  .threat-list-scrollable::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .threat-list-scrollable::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--border));
-    border-radius: 3px;
-  }
-
-  .threat-list-scrollable::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--border-hover));
   }
 
   /* Page content fade-in */

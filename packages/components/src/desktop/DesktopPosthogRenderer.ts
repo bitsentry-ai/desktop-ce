@@ -40,12 +40,6 @@ export async function initDesktopAnalytics(): Promise<void> {
   await getDesktopPosthogApi().initDesktopAnalytics()
 }
 
-export function syncDesktopAnalyticsUser(
-  user: Parameters<DesktopPosthogApi['syncDesktopAnalyticsUser']>[0],
-): void {
-  getDesktopPosthogApi().syncDesktopAnalyticsUser(user)
-}
-
 export function captureDesktopAnalyticsEvent(
   event: string,
   properties?: JsonInputObject,

@@ -3,7 +3,7 @@ import { keepPreviousData, QueryClient, useQuery } from "@tanstack/react-query";
 import { useDesktopUpdaterState } from "../desktop/useDesktopUpdaterState";
 import type { JsonValue } from '../json.types'
 import { jsonValueSchema } from '@bitsentry-ce/core/shared/json'
-import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
+import { customerReportDisplayText } from "@bitsentry-ce/core/features/connectors";
 import React, { useCallback, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "../lib/utils";
@@ -19,12 +19,12 @@ import {
   ChevronRight,
   Download,
   FileText,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
   RefreshCw,
   Settings,
-  ShieldAlert,
   Trash2,
 } from "lucide-react";
 import {
@@ -153,11 +153,12 @@ const desktopApi: DesktopBitsentryApi | undefined = typeof window === "undefined
 const isDesktop = desktopApi !== undefined;
 const isDesktopMac = isDesktop && desktopApi?.platform?.os === "darwin";
 
+const FIRST_AUTOMATION_HREF = "/runbooks";
 const primaryNav: NavItem[] = [
-  { icon: ShieldAlert, labelKey: "navigation.navbar.incidents", href: "/incidents" },
-  { icon: BookOpen, labelKey: "navigation.navbar.runbooks", href: "/runbooks" },
-  { icon: Plug, labelKey: "navigation.navbar.integrations", href: "/integrations", desktopOnly: true },
+  { icon: MessageSquare, labelKey: "navigation.navbar.incidents", href: "/incidents" },
+  { icon: BookOpen, labelKey: "navigation.navbar.runbooks", href: FIRST_AUTOMATION_HREF },
   { icon: FileText, labelKey: "navigation.navbar.results", href: "/results" },
+  { icon: Plug, labelKey: "navigation.navbar.connectors", href: "/connectors", desktopOnly: true },
 ];
 const visiblePrimary = primaryNav.filter((item) => item.desktopOnly !== true || isDesktop);
 
@@ -490,7 +491,7 @@ function RunbookSubNavigation({ runbooks, search, t, onDelete, onRetry }: {
           to={`/runbooks?id=${runbook.id}`}
           title={runbook.title}
           active={currentId === runbook.id}
-          trailing={runbook.actions.length > 0 ? <SidebarCount count={runbook.actions.length} label={t("navigation.navbar.actionCount", { count: runbook.actions.length })} /> : undefined}
+          trailing={runbook.actions.length > 0 ? <SidebarCount label={t("navigation.navbar.actionCount", { count: runbook.actions.length })} /> : undefined}
           hoverAction={canWrite ? <SidebarHoverButton tone="danger" label={t("common.navbar.deleteRunbook")} onClick={() => { onDelete(runbook); }}><Trash2 size={12} /></SidebarHoverButton> : undefined}
         />
       ))}
@@ -585,10 +586,6 @@ function UpdateIslandButton() {
   );
 }
 
-interface NavbarProps {
-  appSettingsExtraSections?: readonly SettingsSectionLink[];
-}
-
 function useRailEscapeRef(setRailOpenFor: (path: string | null) => void) {
   return useCallback((rail: HTMLElement | null) => {
     if (rail === null) return;
@@ -639,7 +636,7 @@ function getNavHeaderClass(isDesktop: boolean, isDesktopMac: boolean): string {
   return cn("drag-region h-12 flex items-center pr-4", isDesktopMac ? "pl-[100px]" : "pl-4");
 }
 
-const Navbar: React.FC<NavbarProps> = () => {
+const Navbar: React.FC = () => {
   if (!navbarInstalled) throw new Error("installNavbar(queryClient, services) must run at app startup before Navbar renders");
   const { t } = useTranslation();
   const formatters = useFormatters();
@@ -714,7 +711,6 @@ const Navbar: React.FC<NavbarProps> = () => {
   });
 
   const incidentStatuses = buildIncidentStatuses(shownIncidents, currentIncidentId, needsInput, unseenOutcomes);
-  const handleArchiveIncidentNavItem = (incidentId: string) => archiveIncidentNavItem(services, isDesktop, incidentId);
 
   const { data: resultItems = [] } = useQuery({
     ...queryOptions,
@@ -769,7 +765,7 @@ const Navbar: React.FC<NavbarProps> = () => {
         </button>
       </div>
 
-      <div className="px-3 pt-1"><PaletteSearchButton /></div>
+      <div data-tour="nav-search" className="px-3 pt-1"><PaletteSearchButton /></div>
 
       <div className="flex flex-col gap-1 px-3 pt-3 flex-grow overflow-y-auto">
         {visiblePrimary.map((item) => {
@@ -785,6 +781,9 @@ const Navbar: React.FC<NavbarProps> = () => {
 
           return (
             <React.Fragment key={item.href}>
+              {item.href === FIRST_AUTOMATION_HREF && (
+                <div className="bs-sidebar-label px-2.5 pb-1 pt-3 text-xs font-medium text-muted-foreground">{t("navigation.navbar.automation")}</div>
+              )}
               <Link
                 to={item.href}
                 data-tour={`nav-${tourKey}`}
@@ -804,7 +803,7 @@ const Navbar: React.FC<NavbarProps> = () => {
                   formatters={formatters}
                   t={t}
                   onArchive={async (incidentId, shouldNavigate) => {
-                    await handleArchiveIncidentNavItem(incidentId);
+                    await archiveIncidentNavItem(services, isDesktop, incidentId);
                     if (shouldNavigate) navigate("/incidents");
                   }}
                   onRetry={incidentsFailed ? () => { loadNavbarIncidents?.(currentPath); } : undefined}

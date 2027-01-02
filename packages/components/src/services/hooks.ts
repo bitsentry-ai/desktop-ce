@@ -1,6 +1,4 @@
-import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 import type {
   CreateErrorSourceInput,
@@ -26,7 +24,7 @@ function requirePort<T>(
   return port;
 }
 
-const queryKeys = {
+export const queryKeys = {
   diagnosisRoot: [CE_QUERY_KEY_PREFIX, 'diagnosis'] as const,
   diagnosisResults: (params: DiagnosisQuery = {}) =>
     [...queryKeys.diagnosisRoot, 'results', params] as const,
@@ -36,9 +34,9 @@ const queryKeys = {
   globalVariablesRoot: [CE_QUERY_KEY_PREFIX, 'global-variables'] as const,
   globalVariables: () => [...queryKeys.globalVariablesRoot, 'list'] as const,
 
-  pluginsRoot: [CE_QUERY_KEY_PREFIX, 'plugins'] as const,
-  pluginsList: () => [...queryKeys.pluginsRoot, 'list'] as const,
-  pluginsAvailable: () => [...queryKeys.pluginsRoot, 'available'] as const,
+  connectorsRoot: [CE_QUERY_KEY_PREFIX, 'connectors'] as const,
+  connectorsList: () => [...queryKeys.connectorsRoot, 'list'] as const,
+  connectorsAvailable: () => [...queryKeys.connectorsRoot, 'available'] as const,
 
   errorSourcesRoot: [CE_QUERY_KEY_PREFIX, 'error-sources'] as const,
   errorSourcesList: () => [...queryKeys.errorSourcesRoot, 'list'] as const,
@@ -155,40 +153,24 @@ export function useAuthSession() {
   return runtime.getAuthSession();
 }
 
-export function useConnectionStatus() {
-  const { runtime } = useBitsentryServices();
-  const getStatus = useCallback(() => runtime?.getConnectionStatus() ?? (typeof navigator === "undefined" || navigator.onLine), [runtime]);
-  return useOnlineStatus(getStatus);
-}
-
-export function useAppLogout() {
-  const { runtime } = useBitsentryServices();
-
-  return () => {
-    if (runtime !== undefined) {
-      void runtime.logout();
-    }
-  };
-}
-
-export function usePlugins() {
-  const { plugins } = useBitsentryServices();
-  const port = requirePort(plugins, 'plugins');
+export function useConnectors() {
+  const { connectors } = useBitsentryServices();
+  const port = requirePort(connectors, 'connectors');
 
   return useQuery({
-    queryKey: queryKeys.pluginsList(),
+    queryKey: queryKeys.connectorsList(),
     queryFn: () => port.list(),
     staleTime: 1000 * 30,
     gcTime: 1000 * 60 * 5,
   });
 }
 
-export function useAvailablePlugins(enabled = true) {
-  const { plugins } = useBitsentryServices();
-  const port = requirePort(plugins, 'plugins');
+export function useAvailableConnectors(enabled = true) {
+  const { connectors } = useBitsentryServices();
+  const port = requirePort(connectors, 'connectors');
 
   return useQuery({
-    queryKey: queryKeys.pluginsAvailable(),
+    queryKey: queryKeys.connectorsAvailable(),
     queryFn: () => port.listAvailable(),
     enabled,
     staleTime: 1000 * 30,
@@ -196,43 +178,43 @@ export function useAvailablePlugins(enabled = true) {
   });
 }
 
-export function useDamagedPlugins() {
-  const { plugins } = useBitsentryServices();
+export function useDamagedConnectors() {
+  const { connectors } = useBitsentryServices();
 
   return useQuery({
-    queryKey: [...queryKeys.pluginsRoot, 'damaged'],
-    queryFn: () => plugins?.listDamaged?.() ?? [],
+    queryKey: [...queryKeys.connectorsRoot, 'damaged'],
+    queryFn: () => connectors?.listDamaged?.() ?? [],
     staleTime: 1000 * 30,
     networkMode: 'always',
   });
 }
 
-export function useRemoveDamagedPlugin() {
-  const { plugins } = useBitsentryServices();
-  const invalidate = useInvalidatePluginsAfterInstall();
+export function useRemoveDamagedConnector() {
+  const { connectors } = useBitsentryServices();
+  const invalidate = useInvalidateConnectorsAfterInstall();
 
   return useMutation({
-    mutationFn: async (pluginId: string) => plugins?.removeDamaged?.(pluginId),
+    mutationFn: async (connectorId: string) => connectors?.removeDamaged?.(connectorId),
     networkMode: 'always',
     onSettled: invalidate,
   });
 }
 
-function useInvalidatePluginsAfterInstall() {
+function useInvalidateConnectorsAfterInstall() {
   const queryClient = useQueryClient();
 
   return () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.pluginsRoot });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.connectorsRoot });
     void queryClient.invalidateQueries({
       queryKey: queryKeys.errorSourcesList(),
     });
   };
 }
 
-export function useInstallPluginFromIndex() {
-  const { plugins } = useBitsentryServices();
-  const port = requirePort(plugins, 'plugins');
-  const invalidate = useInvalidatePluginsAfterInstall();
+export function useInstallConnectorFromIndex() {
+  const { connectors } = useBitsentryServices();
+  const port = requirePort(connectors, 'connectors');
+  const invalidate = useInvalidateConnectorsAfterInstall();
 
   return useMutation({
     mutationFn: (input: { name: string }) => port.installFromIndex(input.name),
@@ -240,10 +222,10 @@ export function useInstallPluginFromIndex() {
   });
 }
 
-export function useInstallPluginFromArtifact() {
-  const { plugins } = useBitsentryServices();
-  const port = requirePort(plugins, 'plugins');
-  const invalidate = useInvalidatePluginsAfterInstall();
+export function useInstallConnectorFromArtifact() {
+  const { connectors } = useBitsentryServices();
+  const port = requirePort(connectors, 'connectors');
+  const invalidate = useInvalidateConnectorsAfterInstall();
 
   return useMutation({
     mutationFn: (artifactBase64: string) =>

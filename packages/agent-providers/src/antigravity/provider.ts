@@ -12,7 +12,6 @@ import {
   resolveAccessLevel,
   type AccessLevel,
   type McpServerConfig,
-  type ProviderDebugRecorder,
   type ProviderExecutionResult,
   type ProviderMcpEndpoint,
   type ProviderStreamDelta,
@@ -87,7 +86,6 @@ export interface AntigravityExecutionOptions {
   formatPrompt?: (prompt: string) => string
   clientInfo?: AcpClientInfo
   onDelta?: (delta: ProviderStreamDelta) => void
-  debug?: ProviderDebugRecorder
 }
 
 function hostMcpServers(endpoint: ProviderMcpEndpoint | undefined, hostMcpServerName: string): McpServerConfig[] {

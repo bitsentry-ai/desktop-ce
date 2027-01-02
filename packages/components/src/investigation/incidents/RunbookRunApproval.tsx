@@ -30,14 +30,19 @@ function readRunRequests(message: ChatMessage | undefined): RunRequest[] {
   return [...new Map(requests.map((request) => [request.approvalId, request])).values()];
 }
 
+/** True while the message holds a runbook run that waits for the engineer. */
+export function hasRunbookRunApproval(message: ChatMessage | undefined): boolean {
+  return readRunRequests(message).length > 0;
+}
+
 /** Everything the step does. Header and login values stay hidden, because they often hold a credential. A login's placeholders show, because their values decide where the saved login goes. */
 function withFullDetail(action: RunbookRecord["actions"][number], loginLabel: string): RunbookRecord["actions"][number] {
-  const loginFields = [...(action.pluginAuth ?? "").matchAll(/"([^"]+)"\s*:\s*("(?:[^"\\]|\\.)*"|[^",]*)/g)]
+  const loginFields = [...(action.connectorAuth ?? "").matchAll(/"([^"]+)"\s*:\s*("(?:[^"\\]|\\.)*"|[^",]*)/g)]
     .map(([, key, value]) => `${key} = ${value.match(/\{\{[^{}]*\}\}|\$\{[^{}]*\}/g)?.join(" ") ?? "••••••"}`);
   const login = loginFields.length > 0 && `${loginLabel}: ${loginFields.join(", ")}`;
   const headers = action.headers?.map((header) => `${header.key}: ••••••`) ?? [];
-  const target = [action.method, action.url, action.pluginId, action.pluginActionId].filter(Boolean).join(" ");
-  return { ...action, command: [action.command, target, login, ...headers, action.body, action.pluginInput, action.query, action.prompt].filter(Boolean).join("\n") };
+  const target = [action.method, action.url, action.connectorId, action.connectorActionId].filter(Boolean).join(" ");
+  return { ...action, command: [action.command, target, login, ...headers, action.body, action.connectorInput, action.query, action.prompt].filter(Boolean).join("\n") };
 }
 
 function RunRequestCard({ request, onDecided }: { request: RunRequest; onDecided: (text: string) => void }) {

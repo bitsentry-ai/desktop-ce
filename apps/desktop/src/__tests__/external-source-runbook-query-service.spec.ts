@@ -2,59 +2,21 @@ import { jsonObjectSchema, type JsonInputObject } from "@bitsentry-ce/core/share
 import { describe, expect, it, vi } from 'vitest'
 
 import { ExternalSourceRunbookQueryService } from '@bitsentry-ce/core/features/error-sources'
-import type { ErrorSource } from '@bitsentry-ce/core/features/error-sources/desktop-error-sources.types'
 import {
-  DesktopPluginRuntimeService,
-  type DesktopPluginDataSourceRecord,
-  type DesktopPluginDescriptor,
-  type DesktopPluginExecutionRequest,
-  type DesktopPluginExecutionResult,
-} from '@bitsentry-ce/core/features/plugins'
+  DesktopConnectorRuntimeService,
+  type DesktopConnectorDataSourceRecord,
+  type DesktopConnectorDescriptor,
+  type DesktopConnectorExecutionRequest,
+  type DesktopConnectorExecutionResult,
+} from '@bitsentry-ce/core/features/connectors'
+import { createProviderAction, makeSource } from './helpers/errorSourceFixtures'
 
-function makeSentrySource(overrides: Partial<ErrorSource> = {}): ErrorSource {
-  return {
-    id: 'source-sentry',
-    sourceType: 'sentry',
-    name: 'Sentry',
-    accessTokenRef: 'sentry-secret',
-    refreshTokenRef: null,
-    expiresAt: null,
-    grantedScopes: [],
-    configuration: {
-      orgSlug: 'bitsentry',
-      projectIds: ['101', '102'],
-    },
-    logLevelThreshold: 'error',
-    additionalMetadata: null,
-    syncEnabled: true,
-    autoDiagnosisEnabled: false,
-    lastSyncAt: null,
-    lastSyncStatus: null,
-    lastSyncError: null,
-    createdAt: '2026-06-01T00:00:00.000Z',
-    updatedAt: '2026-06-01T00:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function createProviderAction(
-  id: string,
-): DesktopPluginDescriptor['actions'][number] {
-  return {
-    id,
-    title: id,
-    description: `${id} action.`,
-    riskLevel: 'read',
-    fields: [],
-  }
-}
-
-function createSentryDescriptor(): DesktopPluginDescriptor {
+function createSentryDescriptor(): DesktopConnectorDescriptor {
   return {
     id: 'sentry',
     name: 'Sentry',
     version: '1.0.0',
-    description: 'Sentry code plugin.',
+    description: 'Sentry code connector.',
     type: "data_source",
     metadata: {
       dataSource: {
@@ -88,24 +50,24 @@ function createSentryDescriptor(): DesktopPluginDescriptor {
   }
 }
 
-class TestPluginRuntimeService extends DesktopPluginRuntimeService {
+class TestConnectorRuntimeService extends DesktopConnectorRuntimeService {
   readonly executeActionMock = vi.fn<
-    (input: DesktopPluginExecutionRequest) => Promise<DesktopPluginExecutionResult>
+    (input: DesktopConnectorExecutionRequest) => Promise<DesktopConnectorExecutionResult>
   >()
 
-  constructor(private readonly descriptors: DesktopPluginDescriptor[]) {
+  constructor(private readonly descriptors: DesktopConnectorDescriptor[]) {
     super()
   }
 
-  override getPlugin(pluginId: string): DesktopPluginDescriptor | null {
-    return this.descriptors.find((plugin) => plugin.id === pluginId) ?? null
+  override getConnector(connectorId: string): DesktopConnectorDescriptor | null {
+    return this.descriptors.find((connector) => connector.id === connectorId) ?? null
   }
 
   override buildErrorSourceAuth(input: {
-    pluginId: string
-    source: DesktopPluginDataSourceRecord
+    connectorId: string
+    source: DesktopConnectorDataSourceRecord
   }): Promise<JsonInputObject> {
-    if (input.pluginId === 'sentry') {
+    if (input.connectorId === 'sentry') {
       return Promise.resolve(buildSentryAuth(input.source))
     }
 
@@ -113,8 +75,8 @@ class TestPluginRuntimeService extends DesktopPluginRuntimeService {
   }
 
   override executeAction(
-    input: DesktopPluginExecutionRequest,
-  ): Promise<DesktopPluginExecutionResult> {
+    input: DesktopConnectorExecutionRequest,
+  ): Promise<DesktopConnectorExecutionResult> {
     return this.executeActionMock(input)
   }
 }
@@ -128,7 +90,7 @@ function readString(value: unknown): string {
 }
 
 function buildSentryAuth(
-  source: DesktopPluginDataSourceRecord,
+  source: DesktopConnectorDataSourceRecord,
 ) {
   const auth = { ...jsonObjectSchema.parse(source.configuration) }
   const accessToken = readString(source.accessTokenRef)
@@ -139,9 +101,9 @@ function buildSentryAuth(
   return auth
 }
 
-describe('ExternalSourceRunbookQueryService code plugin queries', () => {
-  it('answers Sentry runbook queries with the issues the plugin found', async () => {
-    const source = makeSentrySource({
+describe('ExternalSourceRunbookQueryService code connector queries', () => {
+  it('answers Sentry runbook queries with the issues the connector found', async () => {
+    const source = makeSource({
       configuration: {
         orgSlug: 'bitsentry',
         projectIds: ['101', '102'],
@@ -152,9 +114,9 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
       findById: vi.fn().mockResolvedValue(source),
       update: vi.fn(),
     }
-    const pluginRuntime = new TestPluginRuntimeService([createSentryDescriptor()])
-    pluginRuntime.executeActionMock.mockResolvedValue({
-      pluginId: 'sentry',
+    const connectorRuntime = new TestConnectorRuntimeService([createSentryDescriptor()])
+    connectorRuntime.executeActionMock.mockResolvedValue({
+      connectorId: 'sentry',
       actionId: 'query_issues',
       ok: true,
       status: 200,
@@ -168,7 +130,7 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
     const service = new ExternalSourceRunbookQueryService(
       sourcesRepository,
       { defaultLimit: 3 },
-      pluginRuntime,
+      connectorRuntime,
     )
 
     await expect(
@@ -179,15 +141,15 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
     ).resolves.toContain('API is unhappy')
   })
 
-  it('fails Sentry runbook queries when plugin issue queries return ok false', async () => {
-    const source = makeSentrySource()
+  it('fails Sentry runbook queries when connector issue queries return ok false', async () => {
+    const source = makeSource({ name: 'Sentry' })
     const sourcesRepository = {
       findById: vi.fn().mockResolvedValue(source),
       update: vi.fn(),
     }
-    const pluginRuntime = new TestPluginRuntimeService([createSentryDescriptor()])
-    pluginRuntime.executeActionMock.mockResolvedValue({
-      pluginId: 'sentry',
+    const connectorRuntime = new TestConnectorRuntimeService([createSentryDescriptor()])
+    connectorRuntime.executeActionMock.mockResolvedValue({
+      connectorId: 'sentry',
       actionId: 'query_issues',
       ok: false,
       status: 500,
@@ -201,7 +163,7 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
     const service = new ExternalSourceRunbookQueryService(
       sourcesRepository,
       { defaultLimit: 3 },
-      pluginRuntime,
+      connectorRuntime,
     )
 
     await expect(
@@ -210,7 +172,7 @@ describe('ExternalSourceRunbookQueryService code plugin queries', () => {
         query: 'is:unresolved',
       }),
     ).rejects.toThrow(
-      'Plugin "sentry" failed to query issues for external source "Sentry": Sentry provider returned HTTP 500.',
+      'Connector "sentry" failed to query issues for external source "Sentry": Sentry provider returned HTTP 500.',
     )
   })
 })

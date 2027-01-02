@@ -5,20 +5,21 @@ import type {
 import type {
   OAuthProviderConfig,
 } from "./desktop-oauth-manager";
-import type { DesktopPluginRuntimeService } from "../plugins";
-import { createDesktopNodePluginRuntimeService } from "../plugins/node";
+import type { DesktopConnectorRuntimeService } from "../connectors";
+import { createDesktopNodeConnectorRuntimeService } from "../connectors/node";
 import {
-  refreshPluginAccessToken,
-  resolvePluginOAuthConfig,
-} from "./desktop-plugin-oauth-actions";
-import type { ErrorSourceCredentialsStore } from "./resolve-error-source-credentials";
+  refreshConnectorAccessToken,
+  resolveConnectorOAuthConfig,
+} from "./desktop-connector-oauth-actions";
+import type { ErrorSourceCredentials, ErrorSourceCredentialsStore } from "./resolve-error-source-credentials";
+import { withSourceCredentialsLock } from "./withSourceCredentialsLock";
 
 type RefreshOAuthProviderConfig = Pick<
   OAuthProviderConfig,
   "envClientIdName" | "envClientSecretName" | "publicClient"
 >;
 
-type PluginOAuthProviderConfigOverride = Partial<
+type ConnectorOAuthProviderConfigOverride = Partial<
   Pick<
     OAuthProviderConfig,
     "envClientIdName" | "envClientSecretName" | "publicClient"
@@ -68,16 +69,16 @@ function readMissingProviderConfigKeys(
 
 function mergeProviderConfig(input: {
   sourceType: ErrorSourceType;
-  pluginOverride?: PluginOAuthProviderConfigOverride;
+  connectorOverride?: ConnectorOAuthProviderConfigOverride;
 }): RefreshOAuthProviderConfig {
-  if (input.pluginOverride === undefined) {
+  if (input.connectorOverride === undefined) {
     throw new Error(
       `OAuth refresh is not configured for source type: ${input.sourceType}`,
     );
   }
 
   const merged: Partial<RefreshOAuthProviderConfig> = {
-    ...input.pluginOverride,
+    ...input.connectorOverride,
   };
   const missingKeys = readMissingProviderConfigKeys(merged);
   if (missingKeys.length > 0) {
@@ -89,19 +90,19 @@ function mergeProviderConfig(input: {
   return merged as RefreshOAuthProviderConfig;
 }
 
-function getPluginProviderConfigOverride(
+function getConnectorProviderConfigOverride(
   source: Pick<DesktopOAuthSource, "sourceType" | "additionalMetadata">,
-  pluginRuntime: Pick<DesktopPluginRuntimeService, "getPlugin">,
+  connectorRuntime: Pick<DesktopConnectorRuntimeService, "getConnector">,
 ) {
-  const pluginConfig = resolvePluginOAuthConfig({
-    runtime: pluginRuntime,
+  const connectorConfig = resolveConnectorOAuthConfig({
+    runtime: connectorRuntime,
     sourceType: source.sourceType,
     additionalMetadata: source.additionalMetadata,
   });
 
   return {
-    pluginId: pluginConfig.pluginId,
-    oauth: pluginConfig.oauth,
+    connectorId: connectorConfig.connectorId,
+    oauth: connectorConfig.oauth,
   };
 }
 
@@ -145,7 +146,7 @@ function getNextExpiresAt(
   return currentExpiresAt;
 }
 
-function getNextGrantedScopes(
+export function getNextGrantedScopes(
   currentScopes: string[],
   scope: unknown,
 ): string[] {
@@ -211,7 +212,7 @@ export interface RefreshAccessTokenInput<
 > {
   source: TSource;
   sourcesRepository: DesktopOAuthSourcesRepository;
-  pluginRuntime?: DesktopPluginRuntimeService;
+  connectorRuntime?: DesktopConnectorRuntimeService;
   credentialsStore?: ErrorSourceCredentialsStore;
   signal?: AbortSignal;
 }
@@ -295,30 +296,34 @@ async function performTokenRefresh<
   input: RefreshAccessTokenInput<TSource>,
   refreshToken: string,
 ): Promise<string> {
-  const { source, sourcesRepository, signal } = input;
-  const pluginRuntime =
-    input.pluginRuntime ?? createDesktopNodePluginRuntimeService();
+  const { source, sourcesRepository, credentialsStore, signal } = input;
+  const connectorRuntime =
+    input.connectorRuntime ?? createDesktopNodeConnectorRuntimeService();
   const config = source.configuration ?? {};
-  const pluginConfigOverride = getPluginProviderConfigOverride(
+  const connectorConfigOverride = getConnectorProviderConfigOverride(
     source,
-    pluginRuntime,
+    connectorRuntime,
   );
   const effectiveProviderConfig = mergeProviderConfig({
     sourceType: source.sourceType,
-    pluginOverride: pluginConfigOverride.oauth,
+    connectorOverride: connectorConfigOverride.oauth,
   });
   const oauthClientId =
     readOptionalString(config.oauthClientId) ??
     getRequiredEnv(effectiveProviderConfig.envClientIdName);
+  const stored = await withSourceCredentialsLock(source.id, async () => credentialsStore?.get(source.id));
+  // The source was reconnected or deleted after the caller read it, so its refresh token belongs to the old login.
+  if (stored !== undefined && stored.refreshToken !== refreshToken) return readChangedAccessToken(source, stored);
   const oauthClientSecret = getClientSecret(
     effectiveProviderConfig,
-    config.oauthClientSecret,
+    // A row that could not move to the credentials store yet still has its secret here.
+    stored?.clientSecret ?? config.oauthClientSecret,
   );
 
-  const refreshed = await refreshPluginAccessToken({
-    runtime: pluginRuntime,
+  const refreshed = await refreshConnectorAccessToken({
+    runtime: connectorRuntime,
     sourceType: source.sourceType,
-    pluginId: pluginConfigOverride.pluginId,
+    connectorId: connectorConfigOverride.connectorId,
     baseUrl: readOptionalString(config.baseUrl) ?? undefined,
     refresh: {
       clientId: oauthClientId,
@@ -332,27 +337,45 @@ async function performTokenRefresh<
     source.refreshTokenRef,
     refreshed.refreshToken,
   );
-  if (input.credentialsStore !== undefined) {
-    await input.credentialsStore.set(source.id, {
+  const saveRow = async (tokens: Pick<DesktopOAuthSource, "accessTokenRef" | "refreshTokenRef">): Promise<void> => {
+    const updated = await sourcesRepository.update({
+      id: source.id,
+      ...tokens,
+      expiresAt: getNextExpiresAt(source.expiresAt, refreshed.expiresIn),
+      grantedScopes: getNextGrantedScopes(source.grantedScopes, refreshed.scope),
+    });
+    if (updated === null) {
+      throw new Error(
+        `Failed to persist refreshed tokens for source ${source.id}`,
+      );
+    }
+  };
+
+  if (credentialsStore === undefined || stored === undefined) {
+    await saveRow({ accessTokenRef: nextAccessToken, refreshTokenRef: nextRefreshToken });
+    return nextAccessToken;
+  }
+  return withSourceCredentialsLock(source.id, async () => {
+    const current = await credentialsStore.get(source.id);
+    // The same can happen while the provider answers.
+    if (!isSameLogin(current, stored)) return readChangedAccessToken(source, current);
+    await credentialsStore.set(source.id, {
       accessToken: nextAccessToken,
       refreshToken: nextRefreshToken,
+      clientSecret: current.clientSecret,
     });
-  }
-  const updated = await sourcesRepository.update({
-    id: source.id,
-    accessTokenRef:
-      input.credentialsStore === undefined ? nextAccessToken : null,
-    refreshTokenRef:
-      input.credentialsStore === undefined ? nextRefreshToken : null,
-    expiresAt: getNextExpiresAt(source.expiresAt, refreshed.expiresIn),
-    grantedScopes: getNextGrantedScopes(source.grantedScopes, refreshed.scope),
+    await saveRow({ accessTokenRef: null, refreshTokenRef: null });
+    return nextAccessToken;
   });
+}
 
-  if (updated === null) {
-    throw new Error(
-      `Failed to persist refreshed tokens for source ${source.id}`,
-    );
+function readChangedAccessToken(source: DesktopOAuthSource, current: ErrorSourceCredentials): string {
+  if (current.accessToken === null) {
+    throw new Error(`The login of source "${source.name}" was changed or removed during the token refresh`);
   }
+  return current.accessToken;
+}
 
-  return nextAccessToken;
+function isSameLogin(left: ErrorSourceCredentials, right: ErrorSourceCredentials): boolean {
+  return left.accessToken === right.accessToken && left.refreshToken === right.refreshToken;
 }

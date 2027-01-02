@@ -51,6 +51,7 @@ function createDb(sessions: Row[]) {
       investigationReport: table([]),
       $queryRawUnsafe: async () => [],
       $executeRawUnsafe: async () => undefined,
+      $transaction: <T>(operation: () => Promise<T>) => operation(),
     },
     sessions,
   };

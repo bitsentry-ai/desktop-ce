@@ -8,6 +8,3 @@ export function useTheme() {
   }
   return context;
 }
-
-/** The theme context, or undefined outside a ThemeProvider (for optional features such as a theme shortcut). */
-export function useOptionalTheme() { return useContext(ThemeContext); }

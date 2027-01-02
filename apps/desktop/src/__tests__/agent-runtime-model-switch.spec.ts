@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { formatCustomerReportAnswerMessage } from '@bitsentry-ce/core/features/plugins'
+import { formatCustomerReportAnswerMessage } from '@bitsentry-ce/core/features/connectors'
 
 import {
   AgentRuntimeService,
@@ -10,14 +10,7 @@ import {
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
 
-async function waitForCondition(predicate: () => boolean): Promise<void> {
-  const timeoutAt = Date.now() + 2_000
-  while (Date.now() < timeoutAt) {
-    if (predicate()) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('Timed out waiting for agent runtime')
-}
+const waitForCondition = (predicate: () => boolean) => vi.waitUntil(predicate, { timeout: 2_000, interval: 10 })
 
 function createRuntime(
   llmAdapter: AgentRuntimeLlmAdapter,

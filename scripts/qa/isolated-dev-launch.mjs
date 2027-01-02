@@ -112,23 +112,23 @@ export const PROFILE_FOLDER_NAMES = Object.freeze([
   'Electron',
 ]);
 
-// The dev app each target runs from <repo>/apps/desktop, and where that checkout keeps the plugin SDK build.
+// The dev app each target runs from <repo>/apps/desktop, and where that checkout keeps the connector SDK build.
 export const TARGETS = Object.freeze({
   ce: Object.freeze({
     packageName: '@bitsentry-ce/desktop',
-    sdkDist: Object.freeze(['packages', 'plugin-sdk', 'dist']),
-    sdkBuild: 'pnpm --filter @bitsentry/plugin-sdk build',
+    sdkDist: Object.freeze(['packages', 'connector-sdk', 'dist']),
+    sdkBuild: 'pnpm --filter @bitsentry/connector-sdk build',
   }),
   pro: Object.freeze({
     packageName: '@bitsentry/desktop',
-    sdkDist: Object.freeze(['apps', 'desktop-ce', 'packages', 'plugin-sdk', 'dist']),
-    sdkBuild: 'pnpm --dir apps/desktop-ce --filter @bitsentry/plugin-sdk build',
+    sdkDist: Object.freeze(['apps', 'desktop-ce', 'packages', 'connector-sdk', 'dist']),
+    sdkBuild: 'pnpm --dir apps/desktop-ce --filter @bitsentry/connector-sdk build',
   }),
 });
 
 /**
  * Resolves the dev app directory for a target. Throws unless <repo>/apps/desktop is exactly that target's package and
- * its plugin SDK build exists, so a wrong --repo or --target can never launch the other product.
+ * its connector SDK build exists, so a wrong --repo or --target can never launch the other product.
  */
 export function resolveTarget(target, repo) {
   if (!Object.hasOwn(TARGETS, target)) throw new Error(`unknown --target ${String(target)}; expected ce or pro`);
@@ -434,16 +434,15 @@ function inspectPath(target, read) {
  */
 export function findChangedFiles(roots, sinceMs, limit = 20) {
   const changed = [];
-  const inspect = inspectPath;
   const visit = (directory) => {
-    const entries = inspect(directory, () => readdirSync(directory, { withFileTypes: true })) ?? [];
+    const entries = inspectPath(directory, () => readdirSync(directory, { withFileTypes: true })) ?? [];
     for (const entry of entries) {
       if (changed.length >= limit) return;
       const entryPath = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         visit(entryPath);
       } else {
-        const stats = inspect(entryPath, () => statSync(entryPath));
+        const stats = inspectPath(entryPath, () => statSync(entryPath));
         if (stats !== undefined && stats.mtimeMs >= sinceMs) changed.push(entryPath);
       }
     }

@@ -19,8 +19,8 @@ const CMD_SUB_RE = /\$\(([^()]+)\)|`([^`]+)`/g
 const PROC_SUB_RE = /[<>]\(([^()]+)\)/g
 const PRINTF_SPEC_RE = /%%|%[-+ #*\d.]*[a-zA-Z]/g
 const INVENTED_OUTPUT_PLACEHOLDER_RE = /\{\{[a-zA-Z0-9_-]+\.output\}\}/
-const VALID_ACTION_TYPES = new Set(['shell', 'http', 'llm', 'plugin', 'external_source'])
-const REQUEST_TEXT_FIELDS = ['command', 'url', 'body', 'pluginInput', 'pluginAuth', 'query'] as const
+const VALID_ACTION_TYPES = new Set(['shell', 'http', 'llm', 'connector', 'external_source'])
+const REQUEST_TEXT_FIELDS = ['command', 'url', 'body', 'connectorInput', 'connectorAuth', 'query'] as const
 const EDGE_DECORATION_CHARS = new Set(['"', "'", '`', '<', '>', ':', '=', '-'])
 const DOUBLE_QUOTE_ESCAPES = new Set(['"', '\\', '$', '`'])
 const PLACEHOLDER_WORDS = new Set([
@@ -371,8 +371,8 @@ function toTemplateAction(action: unknown): RunbookTemplateAction | undefined {
     prompt: optionalString(action.prompt),
     url: optionalString(action.url),
     body: optionalString(action.body),
-    pluginInput: optionalString(action.pluginInput),
-    pluginAuth: optionalString(action.pluginAuth),
+    connectorInput: optionalString(action.connectorInput),
+    connectorAuth: optionalString(action.connectorAuth),
     query: optionalString(action.query),
     headers: headers.length > 0 ? headers : undefined,
     parameters: parameters.length > 0 ? parameters : undefined,

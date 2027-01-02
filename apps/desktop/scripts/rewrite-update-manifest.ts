@@ -68,10 +68,6 @@ function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-function normalizePrefix(prefix: string): string {
-  return trimSlashes(prefix);
-}
-
 function trimSlashes(value: string): string {
   let start = 0;
   let end = value.length;
@@ -119,7 +115,7 @@ function parseManifestPathLine(
 }
 
 function rewriteManifest(content: string, prefix: string): string {
-  const normalizedPrefix = normalizePrefix(prefix);
+  const normalizedPrefix = trimSlashes(prefix);
 
   return content
     .split(/\r?\n/)
@@ -132,11 +128,7 @@ function rewriteManifest(content: string, prefix: string): string {
         return line;
       }
 
-      let quoted = quote;
-      if (quote.length === 0) {
-        quoted = "";
-      }
-      return `${indentation}${key}: ${quoted}${normalizedPrefix}/${value}${quoted}`;
+      return `${indentation}${key}: ${quote}${normalizedPrefix}/${value}${quote}`;
     })
     .join("\n");
 }

@@ -10,7 +10,7 @@ import {
   useDiscoveredModels,
 } from "../../llm/modelDiscovery";
 import type { AccessLevel, SavedProviderConfig } from "../../chat/types";
-import { resolveSyncedModelId } from "../provider-selection";
+import { resolveSyncedModelId } from "../resolve-synced-model-id";
 import {
   listConfiguredProviderKeys,
   normalizeProviderConfigs,
@@ -138,11 +138,6 @@ export function useIncidentProviderSelection(activeId: string | null) {
   function restoreProviderLock(incidentId: string): void {
     // Default access level for the new chat
     const defaultLevel: AccessLevel = "auto-accept-edits";
-
-    if (configuredProviderKeys.length === 0) {
-      setSelectedAccessLevel(defaultLevel);
-      return;
-    }
 
     const lock = loadProviderLocks()[incidentId];
     if (lock === undefined) {

@@ -1,14 +1,15 @@
 import { searchKnowledge, knowledgeSearchSchema, selectedKnowledge, knowledgeReferences, readSelectedKnowledge, draftOutlinePostmortem, postmortemDraftSchema } from "./knowledge-tools";
 import { ticketOperation, ticketOperationToolSchema, type TicketOperationInput } from "./ticket-tools";
-import { integrationActionToolSchema, runIntegrationTool, type IntegrationToolsPort, type IntegrationActionInput } from "./integration-tools";
+import { connectorActionToolSchema, runConnectorTool, type ConnectorToolsPort, type ConnectorActionInput } from "./connector-tools";
 import { runbookActionParameterSchema, takesRawValue, telemetryActionConfigWithCliSchema } from "../runbooks/runbooks.schemas";
 import { z } from 'zod'
-import { ticketDeadlineStatus } from '../plugins/ticket-deadlines'
-import type { CustomerReportIntakeStart } from '../plugins/customer-report-intake'
+import { ticketDeadlineStatus } from '../connectors/ticket-deadlines'
+import type { CustomerReportIntakeStart } from '../connectors/customer-report-intake'
 import { REQUEST_CUSTOMER_REPORT_INPUT_DESCRIPTION, requestCustomerReportInput, requestCustomerReportInputSchema, type CustomerReportIntakePort } from './customer-report-intake-tool'
 import type { RunbookContext, ToolResult } from './types'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
 import { isJsonInputObject } from '../../shared/json'
+import { isRecord } from '../../shared/values'
 import type {
   RunbookActionRecord,
   RunbookActionParameter,
@@ -35,25 +36,31 @@ import {
   formatUnknownRunbookTemplatePlaceholderMessage,
   getUnknownRunbookTemplatePlaceholders,
   normalizeStepOutputPlaceholders,
-  validatePluginAuthContracts,
+  validateConnectorAuthContracts,
   RunbookProposalValidationError,
   type RunbookAuthoringOperation,
   type RunbookAuthoringProposal,
 } from '../runbooks/authoring'
 import {
-  buildPluginInputSchema,
-  type DesktopPluginDescriptor,
-  type DesktopPluginRuntimeService,
-} from '../plugins'
+  buildConnectorInputSchema,
+  type DesktopConnectorDescriptor,
+  type DesktopConnectorRuntimeService,
+} from '../connectors'
 import {
-  type ModelCatalogEntry,
   filterSelectableModelIds,
   getModelCatalogProviders,
   resolveCatalogModel,
   resolveCatalogModelForProvider,
 } from '../llm/modelCatalog'
+import {
+  mcpGatewayToolNameSchema,
+  type ExternalMcpGatewayPort,
+  type McpToolApprovalRequestPayload,
+  type McpToolProfile,
+} from '../mcp'
+import { getMcpGatewayHostTool } from './mcp-host-tools'
 
-const safeToolsWarning = 'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or plugin step for read-only data shaping.'
+const safeToolsWarning = 'Safe Tools mode asks the engineer before it runs this runbook. Use an llm or connector step for read-only data shaping.'
 const editParentProposalPlaceholders = new Set([
   '',
   '.',
@@ -71,12 +78,12 @@ function normalizeEditParentProposalId(parentProposalId: string | null | undefin
 }
 
 const authoringParentProposalIdSchema = z.string().nullish().describe(
-  'Exact proposalId only when revising a pending proposal. For a new proposal, omit this field or pass null. Never pass the saved runbook ID here. In a revision and in update_action, url, method, headers, body, pluginInput and pluginAuth that a step leaves out keep their value. An empty one clears it, and a headers list that you send replaces the whole list. If the scheme, host or port of a url changes, send the headers and body again.',
+  'Exact proposalId only when revising a pending proposal. For a new proposal, omit this field or pass null. Never pass the saved runbook ID here. In a revision and in update_action, url, method, headers, body, connectorInput and connectorAuth that a step leaves out keep their value. An empty one clears it, and a headers list that you send replaces the whole list. If the scheme, host or port of a url changes, send the headers and body again.',
 )
 
 export { hideUrlSecrets, modelVisibleSteps } from '../runbooks/hidden-values'
 export const listRunbooksHostToolSchema = z.object({}).strict()
-export const listPluginsHostToolSchema = z.object({}).strict()
+export const listConnectorsHostToolSchema = z.object({}).strict()
 export const listModelsHostToolSchema = z.object({}).strict()
 
 const idleTimeoutDescription = `Idle timeout in minutes, 0 to ${String(MAX_RUNBOOK_IDLE_TIMEOUT_MINUTES)}.`
@@ -101,12 +108,12 @@ export const getRunbookExecutionHostToolSchema = z.object({
 const runbookActionProposalBaseSchema = z.object({
   telemetryConfig: telemetryActionConfigWithCliSchema.optional(),
   id: z.string().min(1),
-  type: z.enum(['shell', 'llm', 'http', 'plugin', 'external_source', 'telemetry_existing_entry', 'data_source_query', 'telemetry_ingest', 'diagnosis']),
+  type: z.enum(['shell', 'llm', 'http', 'connector', 'external_source', 'telemetry_existing_entry', 'data_source_query', 'telemetry_ingest', 'diagnosis']),
   title: z.string().min(1), command: z.string().optional(), prompt: z.string().optional(),
   llmProviderKey: z.enum(['groq', 'kilocode', 'openai', 'anthropic', 'gemini', 'openrouter', 'claude_code', 'codex', 'opencode', 'antigravity']).optional(),
   llmModel: z.string().describe('Set only when the engineer names a model. Without llmProviderKey and llmModel, a new step runs on the configured default model, and a step edited with propose_runbook_edit keeps its saved ones. When you redraft with propose_runbook_create, repeat a model that the engineer named. To move an edited step to the default, pass an empty string and leave out llmProviderKey.').optional(), url: z.string().optional(), method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
   headers: z.array(z.object({ key: z.string().min(1), value: z.string() }).strict()).optional(), body: z.string().optional(),
-  pluginId: z.string().optional(), pluginActionId: z.string().optional(), pluginInput: z.string().optional(), pluginAuth: z.string().optional(),
+  connectorId: z.string().optional(), connectorActionId: z.string().optional(), connectorInput: z.string().optional(), connectorAuth: z.string().optional(),
   query: z.string().optional(), sourceId: z.string().optional(),
   parameters: z.array(runbookActionParameterSchema.safeExtend({ id: z.string().min(1), key: z.string().min(1) }).strict()).optional(),
 }).strict()
@@ -146,12 +153,12 @@ function validateExternalSourceActionProposal(action: RunbookActionProposal, con
   context.addIssue({ code: 'custom', path: ['sourceId'], message: 'External Source action requires a sourceId.' })
 }
 
-function validatePluginActionProposal(action: RunbookActionProposal, context: z.RefinementCtx): void {
-  if (action.pluginId === undefined || action.pluginId.trim().length === 0) {
-    context.addIssue({ code: 'custom', path: ['pluginId'], message: 'Plugin action requires a pluginId.' })
+function validateConnectorActionProposal(action: RunbookActionProposal, context: z.RefinementCtx): void {
+  if (action.connectorId === undefined || action.connectorId.trim().length === 0) {
+    context.addIssue({ code: 'custom', path: ['connectorId'], message: 'Connector action requires a connectorId.' })
   }
-  if (action.pluginActionId === undefined || action.pluginActionId.trim().length === 0) {
-    context.addIssue({ code: 'custom', path: ['pluginActionId'], message: 'Plugin action requires a pluginActionId.' })
+  if (action.connectorActionId === undefined || action.connectorActionId.trim().length === 0) {
+    context.addIssue({ code: 'custom', path: ['connectorActionId'], message: 'Connector action requires a connectorActionId.' })
   }
 }
 
@@ -175,7 +182,7 @@ function createRunbookActionProposalSchema(options: { allowLegacyStepOutputPlace
     if (action.type === 'llm') validateLlmActionProposal(action, context)
     if (action.type === 'diagnosis' && action.telemetryConfig?.stage === undefined) context.addIssue({ code: 'custom', path: ['telemetryConfig', 'stage'], message: 'Diagnosis actions require a stage.' })
     if (action.type === 'external_source') validateExternalSourceActionProposal(action, context)
-    else if (action.type === 'plugin') validatePluginActionProposal(action, context)
+    else if (action.type === 'connector') validateConnectorActionProposal(action, context)
     validateRunbookTemplatePlaceholders(action, context, options)
   })
 }
@@ -205,10 +212,6 @@ export const proposeRunbookEditHostToolSchema = z.object({
 const runbookCreateHostToolBaseSchema = createRunbookCreateHostToolSchema(runbookActionProposalSchema)
 const runbookCreateHostToolProviderSchema = createRunbookCreateHostToolSchema(runbookProviderActionProposalSchema)
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 type HostToolObject = { [key: string]: HostToolArgs | undefined }
 type HostToolArgs = null | boolean | number | string | HostToolArgs[] | HostToolObject | undefined
 
@@ -226,16 +229,16 @@ function isHostToolObject(value: HostToolArgs): value is HostToolObject {
 }
 
 function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionRecord {
-  if (!isObjectRecord(value)) return false
+  if (!isRecord(value)) return false
 
-  for (const field of ['command', 'prompt', 'url', 'body', 'pluginInput', 'pluginAuth', 'query']) {
+  for (const field of ['command', 'prompt', 'url', 'body', 'connectorInput', 'connectorAuth', 'query']) {
     if (value[field] !== undefined && typeof value[field] !== 'string') return false
   }
 
   if (value.headers !== undefined && (
     !Array.isArray(value.headers) ||
     !value.headers.every((header) =>
-      isObjectRecord(header) &&
+      isRecord(header) &&
       typeof header.key === 'string' &&
       typeof header.value === 'string',
     )
@@ -244,7 +247,7 @@ function isSafeToNormalizeRunbookAction(value: unknown): value is RunbookActionR
   if (value.parameters !== undefined && (
     !Array.isArray(value.parameters) ||
     !value.parameters.every((parameter) =>
-      isObjectRecord(parameter) &&
+      isRecord(parameter) &&
       (parameter.key === undefined || typeof parameter.key === 'string'),
     )
   )) return false
@@ -292,16 +295,16 @@ export const RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS = 30_000
 export const RUNBOOK_COMPLETION_WAIT_SECONDS = RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS / 1_000
 export const hostToolNameSchema = z.enum([
   "list_runbooks",
-  "list_plugins",
-  "list_integration_connections",
+  "list_connectors",
+  "list_connections",
   "list_thread_resources",
   "list_time_tracking_capabilities",
   "search_knowledge",
   "get_selected_knowledge",
   "draft_outline_postmortem",
-  "read_integration",
+  "read_connector",
   "ticket_operation",
-  "propose_integration_write",
+  "propose_connector_write",
   "list_models",
   "execute_runbook",
   "get_runbook_execution",
@@ -312,6 +315,14 @@ export const hostToolNameSchema = z.enum([
 
 export type HostToolName =
   z.infer<typeof hostToolNameSchema>
+
+export const effectiveHostToolNameSchema = z.enum([
+  ...hostToolNameSchema.options,
+  ...mcpGatewayToolNameSchema.options,
+])
+
+export type EffectiveHostToolName =
+  z.infer<typeof effectiveHostToolNameSchema>
 
 export interface AgentSessionRef {
   id: string
@@ -324,8 +335,6 @@ export interface AgentSessionRef {
   runbookId?: string
   runbookContext?: RunbookContext
   latestRunbookExecutionId?: string
-  latestRunbookResultId?: string
-  latestRunbookTitle?: string
   latestJournalTimeWindowParameters?: RunbookParameterValues
   currentTurnRunbookExecutionLookups?: Set<string>
   currentTurnStartedRunbookExecutionIds?: Set<string>
@@ -336,7 +345,7 @@ export interface AgentSessionRef {
 
 export type HostToolEvent = {
   toolCallId: string
-  toolName: HostToolName
+  toolName: EffectiveHostToolName
   args: JsonInputObject
   timestamp: string
 } & (
@@ -346,10 +355,18 @@ export type HostToolEvent = {
 )
 
 export interface HostToolContext {
-  integrationConnections?: IntegrationToolsPort;
+  connectorConnections?: ConnectorToolsPort;
   customerReportIntake?: CustomerReportIntakePort;
   gateway: RunbookGateway
   session: AgentSessionRef
+  mcpGateway?: ExternalMcpGatewayPort
+  toolProfile?: McpToolProfile
+  requestMcpApproval?: (
+    requestKey: string,
+    payload: McpToolApprovalRequestPayload,
+    executeAfterApproval: () => Promise<ToolResult>,
+  ) => { approvalId: string }
+  signal?: AbortSignal
   buildRequestKey?: (
     session: AgentSessionRef,
     runbook: RunbookRecord,
@@ -366,7 +383,7 @@ export interface HostToolContext {
   saveRunbookAuthoringProposal?: (
     proposal: RunbookAuthoringProposal,
   ) => Promise<void>
-  pluginRuntime?: Pick<DesktopPluginRuntimeService, 'listPlugins'>
+  connectorRuntime?: Pick<DesktopConnectorRuntimeService, 'listConnectors'>
   enabledApiProviders?: string
   getLatestUserPrompt?: () => string | undefined
   /** Everything the engineer typed in this chat, with quote comments, without files, quoted replies or customer reports. */
@@ -377,7 +394,7 @@ export interface HostToolContext {
 }
 
 export interface HostToolSpec<Args> {
-  name: HostToolName
+  name: EffectiveHostToolName
   description: string
   argsSchema: z.ZodObject<z.ZodRawShape>
   providerArgsSchema?: z.ZodObject<z.ZodRawShape>
@@ -391,13 +408,13 @@ export type ProposeRunbookCreateHostToolInput = z.infer<typeof proposeRunbookCre
 
 type HostToolValidationError = {
   code: 'INVALID_TOOL_ARGUMENTS'
-  toolName: HostToolName
+  toolName: EffectiveHostToolName
   issues: Array<{ path: string; message: string }>
 }
 
 let nextHostToolCallSequence = 0
 
-function createHostToolCallId(toolName: HostToolName): string {
+function createHostToolCallId(toolName: EffectiveHostToolName): string {
   nextHostToolCallSequence += 1
   return `host-${toolName}-${nextHostToolCallSequence}`
 }
@@ -420,7 +437,7 @@ function structuredToolError(
 }
 
 function createValidationError(
-  toolName: HostToolName,
+  toolName: EffectiveHostToolName,
   error: z.ZodError<unknown>,
 ): ToolResult {
   const issues: HostToolValidationError['issues'] = error.issues.map((issue) => ({
@@ -629,20 +646,6 @@ type CatalogParameter = {
   defaultValue?: string
 }
 
-type CatalogModelTokenLimits = Partial<
-  Pick<ModelCatalogEntry, "contextWindowTokens" | "maxOutputTokens">
->
-
-function modelContextWindow(model: ModelCatalogEntry): CatalogModelTokenLimits {
-  if (model.contextWindowTokens === undefined) return {}
-  return { contextWindowTokens: model.contextWindowTokens }
-}
-
-function modelMaxOutputTokens(model: ModelCatalogEntry): CatalogModelTokenLimits {
-  if (model.maxOutputTokens === undefined) return {}
-  return { maxOutputTokens: model.maxOutputTokens }
-}
-
 function publicCatalogParameterMetadata(parameter: RunbookActionParameter): Partial<CatalogParameter> {
   if (parameter.secure === true) return {}
 
@@ -703,14 +706,14 @@ async function listRunbooks(context: HostToolContext): Promise<ToolResult> {
   }
 }
 
-function summarizePluginForCatalog(plugin: DesktopPluginDescriptor) {
+function summarizeConnectorForCatalog(connector: DesktopConnectorDescriptor) {
   return {
-    id: plugin.id,
-    name: plugin.name,
-    version: plugin.version,
-    description: plugin.description,
+    id: connector.id,
+    name: connector.name,
+    version: connector.version,
+    description: connector.description,
     auth: {
-      fields: plugin.auth.fields.map((field) => ({
+      fields: connector.auth.fields.map((field) => ({
         key: field.key,
         label: field.label,
         type: field.type,
@@ -718,21 +721,21 @@ function summarizePluginForCatalog(plugin: DesktopPluginDescriptor) {
         secret: field.secret === true,
       })),
     },
-    actions: plugin.actions.map((action) => ({
+    actions: connector.actions.map((action) => ({
       id: action.id,
       title: action.title,
       description: action.description,
       riskLevel: action.riskLevel,
-      inputSchema: z.toJSONSchema(buildPluginInputSchema(action.fields)),
+      inputSchema: z.toJSONSchema(buildConnectorInputSchema(action.fields)),
     })),
   }
 }
 
-async function listPlugins(context: HostToolContext): Promise<ToolResult> {
-  const plugins = context.pluginRuntime?.listPlugins() ?? []
+async function listConnectors(context: HostToolContext): Promise<ToolResult> {
+  const connectors = context.connectorRuntime?.listConnectors() ?? []
   return {
     output: JSON.stringify({
-      plugins: plugins.map(summarizePluginForCatalog),
+      connectors: connectors.map(summarizeConnectorForCatalog),
     }, null, 2),
   }
 }
@@ -754,8 +757,8 @@ async function listModels(context: HostToolContext): Promise<ToolResult> {
           models: provider.models.filter((model) => selectableModelIds.has(model.id)).map((model) => ({
           modelId: model.id,
           displayName: model.displayName,
-          ...modelContextWindow(model),
-          ...modelMaxOutputTokens(model),
+          contextWindowTokens: model.contextWindowTokens,
+          maxOutputTokens: model.maxOutputTokens,
           })),
         }
       }),
@@ -763,14 +766,14 @@ async function listModels(context: HostToolContext): Promise<ToolResult> {
   }
 }
 
-function applyPluginAuthValidation(
+function applyConnectorAuthValidation(
   proposal: RunbookAuthoringProposal,
   context: HostToolContext,
 ): RunbookAuthoringProposal {
-  const plugins = context.pluginRuntime?.listPlugins()
-  if (plugins === undefined) return proposal
+  const connectors = context.connectorRuntime?.listConnectors()
+  if (connectors === undefined) return proposal
 
-  const errors = validatePluginAuthContracts(proposal.proposedRunbook, plugins)
+  const errors = validateConnectorAuthContracts(proposal.proposedRunbook, connectors)
   if (errors.length === 0) return proposal
 
   proposal.validation = {
@@ -799,12 +802,12 @@ function applySafeToolsWarning(
   return proposal
 }
 
-/** Whether no step can change anything. A GET request can, so only step types and plugin actions known to read count. */
+/** Whether no step can change anything. A GET request can, so only step types and connector actions known to read count. */
 function onlyReads(context: HostToolContext, runbook: Pick<RunbookRecord, 'actions'>): boolean {
   return runbook.actions.every((action) => {
-    if (action.type !== 'plugin') return action.type === 'llm' || action.type === 'external_source'
-    const plugin = context.pluginRuntime?.listPlugins().find((row) => row.id === action.pluginId?.trim())
-    return plugin?.actions.find((row) => row.id === action.pluginActionId?.trim())?.riskLevel === 'read'
+    if (action.type !== 'connector') return action.type === 'llm' || action.type === 'external_source'
+    const connector = context.connectorRuntime?.listConnectors().find((row) => row.id === action.connectorId?.trim())
+    return connector?.actions.find((row) => row.id === action.connectorActionId?.trim())?.riskLevel === 'read'
   })
 }
 
@@ -856,8 +859,8 @@ async function executeRunbook(
   }
   const runbook = await resolveRunbookReference(context, input)
   if (runbook.description.includes('## BitSentry knowledge sources')) return { error: 'Knowledge-backed execution requires engineer review. Use the conversation execution panel to review the saved runbook, supply parameters, and approve execution. Then inspect it with get_runbook_execution.' }
-  if (runbook.actions.some((action) => action.type === 'plugin' && ['itop', 'outline'].includes(action.pluginId?.trim() ?? ''))) {
-    return { error: 'Use named integration read tools or an engineer-approved write proposal for ticket and document actions in chat.' }
+  if (runbook.actions.some((action) => action.type === 'connector' && ['itop', 'outline'].includes(action.connectorId?.trim() ?? ''))) {
+    return { error: 'Use named connector read tools or an engineer-approved write proposal for ticket and document actions in chat.' }
   }
   const rawExplicitParameters = normalizeParameterValues(input)
   const resolvedParameters = context.resolveParameterValues?.(context.session, runbook, input) ?? rawExplicitParameters
@@ -938,8 +941,6 @@ async function startRunbook(
     accessLevel: context.session.accessLevel,
   })
   context.session.latestRunbookExecutionId = execution.executionId
-  context.session.latestRunbookResultId = execution.resultId
-  context.session.latestRunbookTitle = runbook.title
   context.session.currentTurnStartedRunbookExecutionIds?.add(execution.executionId)
 
   return {
@@ -989,7 +990,6 @@ async function getRunbookExecution(
   if (input.waitForCompletion === true) {
     execution = await waitForExecutionCompletion(context, execution)
     context.session.latestRunbookExecutionId = execution.executionId
-    context.session.latestRunbookTitle = execution.runbookTitle
     context.rememberExecution?.(context.session, execution)
     return {
       output: JSON.stringify({
@@ -1012,7 +1012,6 @@ async function getRunbookExecution(
   }
   context.session.currentTurnRunbookExecutionLookups = lookups
   context.session.latestRunbookExecutionId = execution.executionId
-  context.session.latestRunbookTitle = execution.runbookTitle
   context.rememberExecution?.(context.session, execution)
   return { output: JSON.stringify((context.summarizeExecution ?? summarizeExecution)(execution), null, 2) }
 }
@@ -1214,7 +1213,7 @@ async function proposeRunbookEdit(context: HostToolContext, input: ProposeRunboo
       normalizedFindings: context.session.normalizedFindings,
     })
   }
-  applyPluginAuthValidation(proposal, context)
+  applyConnectorAuthValidation(proposal, context)
   applySafeToolsWarning(proposal, context)
   context.session.runbookAuthoringProposals ??= []
   context.session.runbookAuthoringProposals.push(proposal)
@@ -1229,7 +1228,7 @@ async function proposeRunbookCreate(context: HostToolContext, input: ProposeRunb
   const actions = (input.draftRunbook.actions as RunbookActionRecord[]).map((action) =>
     restoreHiddenValues(action, action.id, [parentProposal?.proposedRunbook]))
   const proposal = createRunbookCreationProposal({ ...lineage, parentRunbook: parentProposal?.proposedRunbook, incidentThreadId: context.session.incidentThreadId, prompt: input.prompt, draftRunbook: { ...input.draftRunbook, actions }, sourceAttachmentId: context.session.sourceAttachmentId, sourceMessageId: context.session.sourceMessageId, normalizedFindings: context.session.normalizedFindings })
-  applyPluginAuthValidation(proposal, context)
+  applyConnectorAuthValidation(proposal, context)
   applySafeToolsWarning(proposal, context)
   context.session.runbookAuthoringProposals ??= []
   context.session.runbookAuthoringProposals.push(proposal)
@@ -1251,16 +1250,16 @@ export const hostTools = [
     handler: (context: HostToolContext, input: TicketOperationInput) => ticketOperation(context, input),
   },
   {
-    name: 'read_integration',
-    description: 'Read iTop tickets or Outline documents through a configured named connection, without a saved runbook. Do not use it to look for earlier solutions or resolved tickets to cite: use search_knowledge for that. Discover connection IDs with list_integration_connections and action fields with list_plugins. On iTop, :current_contact_id in an OQL query is the person record of the connection\'s own login: for "my" tickets, queue, or bucket (an engineer\'s assigned ticket queue, not cloud storage) use list_objects with a query such as SELECT UserRequest WHERE agent_id = :current_contact_id, and read SELECT Person WHERE id = :current_contact_id to learn the engineer\'s person ID. Never pick between people who share the engineer\'s name. iTop canned response templates (canned replies, predefined replies) are class PrecannedReply, with fields name, description and body: list them with list_objects on class PrecannedReply, replace every template placeholder (such as (Nomor Tiket), [Nomor Tiket], or {{...}}) with the actual ticket reference and values from context or ask the engineer for any missing value, and propose the filled reply with ticket_operation public_log. Read-only actions are enforced by the host.',
-    argsSchema: integrationActionToolSchema,
-    handler: async (context: HostToolContext, input: IntegrationActionInput) => runIntegrationTool(context.integrationConnections, await context.pluginRuntime?.listPlugins() ?? [], input, 'read'),
+    name: 'read_connector',
+    description: 'Read iTop tickets or Outline documents through a configured named connection, without a saved runbook. Do not use it to look for earlier solutions or resolved tickets to cite: use search_knowledge for that. Discover connection IDs with list_connections and action fields with list_connectors. On iTop, :current_contact_id in an OQL query is the person record of the connection\'s own login: for "my" tickets, queue, or bucket (an engineer\'s assigned ticket queue, not cloud storage) use list_objects with a query such as SELECT UserRequest WHERE agent_id = :current_contact_id, and read SELECT Person WHERE id = :current_contact_id to learn the engineer\'s person ID. Never pick between people who share the engineer\'s name. iTop canned response templates (canned replies, predefined replies) are class PrecannedReply, with fields name, description and body: list them with list_objects on class PrecannedReply, replace every template placeholder (such as (Nomor Tiket), [Nomor Tiket], or {{...}}) with the actual ticket reference and values from context or ask the engineer for any missing value, and propose the filled reply with ticket_operation public_log. Read-only actions are enforced by the host.',
+    argsSchema: connectorActionToolSchema,
+    handler: async (context: HostToolContext, input: ConnectorActionInput) => runConnectorTool(context.connectorConnections, await context.connectorRuntime?.listConnectors() ?? [], input, 'read'),
   },
   {
-    name: 'propose_integration_write',
+    name: 'propose_connector_write',
     description: 'Validate and preview an iTop or Outline create/update. Never executes a write. Show the exact connection, target, and content and request engineer review. Missing required fields require clarification. For iTop tickets use ticket_operation. On the ticket class a connection maps itself, this tool refuses creates and lifecycle stimuli and previews plain field updates. Other iTop classes are previewed here and iTop validates them at approval.',
-    argsSchema: integrationActionToolSchema,
-    handler: async (context: HostToolContext, input: IntegrationActionInput) => runIntegrationTool(context.integrationConnections, await context.pluginRuntime?.listPlugins() ?? [], input, 'preview'),
+    argsSchema: connectorActionToolSchema,
+    handler: async (context: HostToolContext, input: ConnectorActionInput) => runConnectorTool(context.connectorConnections, await context.connectorRuntime?.listConnectors() ?? [], input, 'preview'),
   },
   { name: 'search_knowledge', description: 'Use this whenever the engineer asks how a problem was solved before, for a previously resolved or solved ticket, or for documents to cite. It searches Outline documents and, for iTop, only tickets in a solved state (resolved or closed unless the connection maps others) by title and the configured solution/resolution/rootCause fields. Tickets that are still open are never returned. Results become linked sources the engineer can select for a runbook proposal.', argsSchema: knowledgeSearchSchema, handler: searchKnowledge },
   {
@@ -1281,7 +1280,7 @@ export const hostTools = [
     name: 'list_time_tracking_capabilities',
     description: 'Inspect custom iTop timer adapter availability. No adapter is connected by default. Never claim a timer action executed when availability is not_connected; custom endpoints and authentication are supplied by a future runtime adapter.',
     argsSchema: z.object({}).strict(),
-    handler: async (context) => ({ output: JSON.stringify(await Promise.all((await context.integrationConnections?.list() ?? []).filter((row) => row.pluginId === 'itop').map(async (row) => context.integrationConnections?.timeTracking?.capabilities(row.id) ?? { connectionId: row.id, availability: 'not_connected', actions: [], remoteIdempotency: 'unknown' }))) }),
+    handler: async (context) => ({ output: JSON.stringify(await Promise.all((await context.connectorConnections?.list() ?? []).filter((row) => row.connectorId === 'itop').map(async (row) => context.connectorConnections?.timeTracking?.capabilities(row.id) ?? { connectionId: row.id, availability: 'not_connected', actions: [], remoteIdempotency: 'unknown' }))) }),
   },
   {
     name: 'list_thread_resources',
@@ -1289,7 +1288,7 @@ export const hostTools = [
     argsSchema: z.object({}).strict(),
     handler: async (context) => {
       const now = Date.now()
-      const rows = await context.integrationConnections?.listResources?.() ?? []
+      const rows = await context.connectorConnections?.listResources?.() ?? []
       return { output: JSON.stringify(rows.map((row) => {
         const deadlineStatus = ticketDeadlineStatus(row.state, now)
         return deadlineStatus === null ? row : { ...row, deadlineStatus }
@@ -1297,16 +1296,16 @@ export const hostTools = [
     },
   },
   {
-    name: 'list_integration_connections',
+    name: 'list_connections',
     description: 'List named ticket and knowledge connections, instance targets, availability, and allowed operations. Credentials are never returned. Configured means credentials are saved, not that a live connectivity check succeeded.',
     argsSchema: z.object({}).strict(),
-    handler: async (context) => ({ output: JSON.stringify(await context.integrationConnections?.list() ?? []) }),
+    handler: async (context) => ({ output: JSON.stringify(await context.connectorConnections?.list() ?? []) }),
   },
   {
-    name: 'list_plugins',
-    description: 'List installed plugins, their action IDs, input JSON schemas, and auth field contracts. For CVE findings, call this before proposing a runbook and use linux-cve-status/evaluate_remediation before any LLM summary. Use the exact auth field keys returned here when constructing pluginAuth. Auth values and secrets are never returned.',
-    argsSchema: listPluginsHostToolSchema,
-    handler: async (context: HostToolContext) => await listPlugins(context),
+    name: 'list_connectors',
+    description: 'List installed connectors, their action IDs, input JSON schemas, and auth field contracts. For CVE findings, call this before proposing a runbook and use linux-cve-status/evaluate_remediation before any LLM summary. Use the exact auth field keys returned here when constructing connectorAuth. Auth values and secrets are never returned.',
+    argsSchema: listConnectorsHostToolSchema,
+    handler: async (context: HostToolContext) => await listConnectors(context),
   },
   {
     name: 'list_models',
@@ -1370,12 +1369,26 @@ function jsonObjectArgs(rawArgs: unknown): JsonInputObject {
   return {}
 }
 
+function resolveExecutableHostTool(
+  context: HostToolContext,
+  name: string,
+): HostToolSpec<unknown> | undefined {
+  if (context.toolProfile === 'runbook_step') {
+    if (context.mcpGateway === undefined) return undefined
+    return getMcpGatewayHostTool(context.mcpGateway, name)
+  }
+  const builtin = getHostTool(name)
+  if (builtin !== undefined) return builtin
+  if (context.mcpGateway === undefined) return undefined
+  return getMcpGatewayHostTool(context.mcpGateway, name)
+}
+
 export async function executeHostTool(
   context: HostToolContext,
   name: string,
   rawArgs: unknown,
 ): Promise<ToolResult | null> {
-  const tool = getHostTool(name)
+  const tool = resolveExecutableHostTool(context, name)
   if (tool === undefined) return null
   const normalizedArgs = normalizeHostToolArgs(rawArgs)
   const diagnosticArgs = jsonObjectArgs(normalizedArgs)

@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import os from 'node:os'
@@ -17,6 +16,8 @@ import type { CodexAccountSession } from '@bitsentry-ce/coding-agents/accounts/c
 import { createCliLoginDriver } from '@bitsentry-ce/coding-agents/accounts/createCliLoginDriver'
 import { createCodexLoginDriver } from '@bitsentry-ce/coding-agents/accounts/createCodexLoginDriver'
 import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
+import { fakeAgentCli } from '../../helpers/fakeAgentCli'
+import { isProcessAlive } from '../../helpers/isProcessAlive'
 
 const CLAUDE_HOSTS = ['claude.ai', 'claude.com', 'anthropic.com']
 
@@ -190,29 +191,6 @@ describe('AgentSignInFlows', () => {
   })
 })
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function useFakeCli(script: string) {
-  const pids: number[] = []
-  const envs: NodeJS.ProcessEnv[] = []
-  setAgentProcessRuntimeForTesting({
-    spawn: ((_command: string, _args: readonly string[], options: Parameters<typeof spawn>[2]) => {
-      envs.push({ ...options.env })
-      const child = spawn(process.execPath, ['-e', script], options)
-      if (child.pid !== undefined) pids.push(child.pid)
-      return child
-    }) as typeof spawn,
-  })
-  return { pids, envs }
-}
-
 const callBrowser = (url: string): string => `require('child_process').execFileSync(process.env.BROWSER, [${JSON.stringify(url)}])`
 
 describe('createCliLoginDriver', () => {
@@ -221,7 +199,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('opens the link the CLI prints and succeeds once the CLI exits and confirms', async () => {
-    useFakeCli("console.log('Open \\u001b[1mhttps://claude.ai/oauth/authorize?state=x\\u001b[0m to continue'); setTimeout(() => process.exit(0), 50)")
+    fakeAgentCli("console.log('Open \\u001b[1mhttps://claude.ai/oauth/authorize?state=x\\u001b[0m to continue'); setTimeout(() => process.exit(0), 50)")
     const { flows, states, opened } = harness()
     flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -235,7 +213,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('fails when the CLI exits cleanly but still reports no account', async () => {
-    useFakeCli('process.exit(0)')
+    fakeAgentCli('process.exit(0)')
     const { flows, states } = harness()
     flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -248,7 +226,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('kills the CLI process group on cancel', async () => {
-    const fake = useFakeCli("require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log('https://claude.ai/oauth'); setInterval(() => {}, 1000)")
+    const fake = fakeAgentCli("require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log('https://claude.ai/oauth'); setInterval(() => {}, 1000)")
     const { flows, states } = harness()
     const flow = flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -269,12 +247,12 @@ describe('createCliLoginDriver', () => {
     await flows.destroy()
     await new Promise((resolve) => setTimeout(resolve, 200))
 
-    expect(isAlive(pid)).toBe(false)
+    expect(isProcessAlive(pid)).toBe(false)
     expect(() => process.kill(-pid, 0)).toThrow()
   })
 
   it('fails without changing anything when the CLI exits before it shows a sign-in page', async () => {
-    useFakeCli("console.log('Already signed in as someone'); process.exit(0)")
+    fakeAgentCli("console.log('Already signed in as someone'); process.exit(0)")
     const { flows, states } = harness()
     flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -287,7 +265,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('skips local and other links the CLI prints first, and the punctuation after a link', async () => {
-    useFakeCli("console.log('Listening on http://localhost:54545/callback'); console.log('Docs: https://docs.example.com/login.'); console.log('Open https://claude.ai/oauth/authorize?state=x).'); setTimeout(() => process.exit(0), 50)")
+    fakeAgentCli("console.log('Listening on http://localhost:54545/callback'); console.log('Docs: https://docs.example.com/login.'); console.log('Open https://claude.ai/oauth/authorize?state=x).'); setTimeout(() => process.exit(0), 50)")
     const { flows, states, opened } = harness()
     flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -302,7 +280,7 @@ describe('createCliLoginDriver', () => {
 
   it('opens the page the CLI hands to its browser instead of the link it prints, and cleans up after', async () => {
     const authorize = 'https://claude.ai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback'
-    const fake = useFakeCli(`console.log('Or paste https://claude.ai/oauth/code'); ${callBrowser(authorize)}; setTimeout(() => process.exit(0), 400)`)
+    const fake = fakeAgentCli(`console.log('Or paste https://claude.ai/oauth/code'); ${callBrowser(authorize)}; setTimeout(() => process.exit(0), 400)`)
     const { flows, states, opened } = harness()
     flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -315,12 +293,12 @@ describe('createCliLoginDriver', () => {
 
     expect(await settled(states)).toMatchObject({ phase: 'succeeded' })
     expect(opened).toEqual([authorize])
-    expect(fake.envs[0].CLAUDE_CONFIG_DIR).toBe('/made/up/claude')
-    expect(existsSync(path.dirname(fake.envs[0].BROWSER ?? '/'))).toBe(false)
+    expect(fake.calls[0].env.CLAUDE_CONFIG_DIR).toBe('/made/up/claude')
+    expect(existsSync(path.dirname(fake.calls[0].env.BROWSER ?? '/'))).toBe(false)
   })
 
   it('never starts the CLI for a sign in that was already stopped', async () => {
-    const fake = useFakeCli('setInterval(() => {}, 1000)')
+    const fake = fakeAgentCli('setInterval(() => {}, 1000)')
     const driver = createCliLoginDriver({ binaryPath: 'claude', args: [], allowedHosts: CLAUDE_HOSTS, confirmSignedIn: () => Promise.resolve(true) })
 
     await expect(driver.run({ signal: AbortSignal.abort(), openSignInPage: () => Promise.resolve(), verifying: () => {} })).rejects.toThrow()
@@ -328,7 +306,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('never starts the CLI, and leaves no folder behind, when the sign in stops while it gets ready', async () => {
-    const fake = useFakeCli('setInterval(() => {}, 1000)')
+    const fake = fakeAgentCli('setInterval(() => {}, 1000)')
     const signInFolders = async (): Promise<string[]> => (await readdir(os.tmpdir())).filter((name) => name.startsWith('bitsentry-sign-in-'))
     const before = new Set(await signInFolders())
     const driver = createCliLoginDriver({ binaryPath: 'claude', args: [], allowedHosts: CLAUDE_HOSTS, captureBrowser: true, confirmSignedIn: () => Promise.resolve(true) })
@@ -343,7 +321,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('fails when the sign-in page could not be opened, even if the CLI already exited', async () => {
-    useFakeCli("console.log('Open https://claude.ai/oauth/authorize?state=x'); setTimeout(() => process.exit(0), 20)")
+    fakeAgentCli("console.log('Open https://claude.ai/oauth/authorize?state=x'); setTimeout(() => process.exit(0), 20)")
     const driver = createCliLoginDriver({
       binaryPath: 'claude',
       args: [],
@@ -358,7 +336,7 @@ describe('createCliLoginDriver', () => {
   })
 
   it('kills the CLI when its link points somewhere else', async () => {
-    const fake = useFakeCli(`${callBrowser('https://evil.example/login')}; setInterval(() => {}, 1000)`)
+    const fake = fakeAgentCli(`${callBrowser('https://evil.example/login')}; setInterval(() => {}, 1000)`)
     const { flows, states } = harness()
     flows.start('claude_code', createCliLoginDriver({
       binaryPath: 'claude',
@@ -370,7 +348,7 @@ describe('createCliLoginDriver', () => {
 
     expect(await settled(states)).toMatchObject({ phase: 'failed', notice: { code: 'sign_in_unexpected_url' } })
     await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(isAlive(fake.pids[0])).toBe(false)
+    expect(isProcessAlive(fake.pids[0])).toBe(false)
   })
 })
 

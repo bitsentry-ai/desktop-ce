@@ -21,15 +21,15 @@ import {
 import { getTool, getToolNames } from '@bitsentry-ce/core/features/agent-runtime/shared/capability-registry'
 import {
   CustomerReportIntakeService,
-  DesktopPluginRuntimeService,
+  DesktopConnectorRuntimeService,
   type CustomerReport,
   type CustomerReportIntake,
   type CustomerReportIntakeStart,
   type CustomerReportIntakeStore,
   type CustomerReportStore,
-  type IntegrationResourceStore,
+  type ConnectorResourceStore,
   type IntakeExtraction,
-} from '@bitsentry-ce/core/features/plugins'
+} from '@bitsentry-ce/core/features/connectors'
 import type { RunbookContext, ToolResult } from '@bitsentry-ce/core/features/agent-runtime/types'
 import type { RunbookContextV1, RunbookExecutionRecord, RunbookParameterValues, RunbookRecord } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { JsonInputObject, JsonObject, JsonValue } from '@bitsentry-ce/core/shared/json'
@@ -285,7 +285,7 @@ function buildRunbookContextV1(rb: RunbookRecord): RunbookContextV1 {
     runbook: { id: rb.id, title: rb.title, description: rb.description, revisionNumber: rb.revisionNumber, updatedAt: rb.updatedAt, actionCount: rb.actions.length },
     summary: {
       purposeText: rb.description,
-      actionTypeCounts: { llm: count('llm'), shell: count('shell'), http: count('http'), plugin: count('plugin'), external_source: count('external_source'), telemetry_existing_entry: 0, data_source_query: 0, telemetry_ingest: 0, diagnosis: 0 },
+      actionTypeCounts: { llm: count('llm'), shell: count('shell'), http: count('http'), connector: count('connector'), external_source: count('external_source'), telemetry_existing_entry: 0, data_source_query: 0, telemetry_ingest: 0, diagnosis: 0 },
       orderedActionTitles: rb.actions.map((a) => a.title),
     },
     actions: rb.actions.map((a, idx) => ({ id: a.id, order: idx, type: a.type, title: a.title, payload: {} })),
@@ -406,14 +406,14 @@ class EvalCustomerReportIntakeService extends CustomerReportIntakeService {
   }
 }
 
-class EvalPluginRuntimeService extends DesktopPluginRuntimeService {
+class EvalConnectorRuntimeService extends DesktopConnectorRuntimeService {
   private readonly intakeService: EvalCustomerReportIntakeService
   constructor(intakeStarts: Array<{ origin: string; extracted: IntakeExtraction[] }>) {
     super()
     this.intakeService = new EvalCustomerReportIntakeService(intakeStarts)
   }
   override getCustomerReportIntake(): CustomerReportIntakeService { return this.intakeService }
-  override getIntegrationResources(): IntegrationResourceStore {
+  override getConnectorResources(): ConnectorResourceStore {
     return {
       list: async () => [],
       save: async () => {},
@@ -634,7 +634,7 @@ export async function runDesktopConversation(input: {
           },
         },
       }),
-      switchingAdapter, gateway, undefined, store, undefined, new EvalPluginRuntimeService(intakeStarts),
+      switchingAdapter, gateway, undefined, store, undefined, new EvalConnectorRuntimeService(intakeStarts),
     )
     const llmSelection = { providerKey: liveModel.providerKey, model: liveModel.model }
     const threadId = `eval-desktop-${randomUUID()}`
@@ -754,7 +754,6 @@ async function runDesktopLiveModel<TCase extends DesktopEvalCaseBase>(
 export function defineDesktopEvalSuite<TCase extends DesktopEvalCaseBase>(config: {
   name: string
   cases: TCase[]
-  qualityTarget?: number
   runCase: (
     item: TCase,
     model?: EvalModel,
@@ -764,7 +763,7 @@ export function defineDesktopEvalSuite<TCase extends DesktopEvalCaseBase>(config
   grade: (item: TCase, capture: DesktopTurnCapture) => EvalGrade
 }): void {
   const models = loadModelsFromFile()
-  const qualityTarget = config.qualityTarget ?? 0.95
+  const qualityTarget = 0.95
   if (models.length === 0) console.info(`[eval:${config.name}] EVAL_MODELS not set; skipping live desktop evals.`)
 
   describe.skipIf(models.length === 0)(`${config.name} live eval`, () => {

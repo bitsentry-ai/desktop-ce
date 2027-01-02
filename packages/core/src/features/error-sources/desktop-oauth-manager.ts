@@ -2,13 +2,15 @@ import { spawn } from "child_process";
 import type { DbClient } from "../desktop/desktop-database-client";
 import { createHash, randomBytes } from "crypto";
 import type { ErrorSourceType } from "./error-sources.schemas";
-import type { DesktopPluginRuntimeService } from "../plugins";
-import { createDesktopNodePluginRuntimeService } from "../plugins/node";
+import type { DesktopConnectorRuntimeService } from "../connectors";
+import { createDesktopNodeConnectorRuntimeService } from "../connectors/node";
 import {
-  buildPluginAuthorizeUrl,
-  exchangePluginCodeForToken,
-  resolvePluginOAuthConfig,
-} from "./desktop-plugin-oauth-actions";
+  buildConnectorAuthorizeUrl,
+  exchangeConnectorCodeForToken,
+  readOptionalString,
+  resolveConnectorOAuthConfig,
+} from "./desktop-connector-oauth-actions";
+import { getNextGrantedScopes } from "./refresh-source-access-token";
 
 export interface DesktopOAuthSettingsDatabase {
   setting: Pick<DbClient['setting'], 'upsert' | 'findUnique' | 'findMany' | 'delete'>;
@@ -39,7 +41,7 @@ export interface DesktopOAuthTokenResponse {
 }
 
 export interface InitiateOAuthInput {
-  pluginId?: string;
+  connectorId?: string;
   clientId?: string;
   redirectUri?: string;
   baseUrl?: string;
@@ -48,7 +50,7 @@ export interface InitiateOAuthInput {
 export interface CompleteOAuthInput {
   code: string;
   state: string;
-  pluginId?: string;
+  connectorId?: string;
   clientId?: string;
   clientSecret?: string;
   redirectUri?: string;
@@ -66,7 +68,7 @@ export interface OAuthProviderConfig {
 
 type PendingOauthState = {
   sourceType: ErrorSourceType;
-  pluginId?: string;
+  connectorId?: string;
   codeVerifier: string;
   createdAt: string;
   providerBaseUrl?: string;
@@ -124,22 +126,22 @@ function readMissingOAuthProviderConfigKeys(
 
 function mergeOAuthProviderConfig(input: {
   sourceType: ErrorSourceType;
-  pluginConfig?: Partial<OAuthProviderConfig>;
+  connectorConfig?: Partial<OAuthProviderConfig>;
 }): OAuthProviderConfig {
-  if (input.pluginConfig === undefined) {
+  if (input.connectorConfig === undefined) {
     throw new Error(
       `OAuth is not configured for source type: ${input.sourceType}`,
     );
   }
 
-  const missingKeys = readMissingOAuthProviderConfigKeys(input.pluginConfig);
+  const missingKeys = readMissingOAuthProviderConfigKeys(input.connectorConfig);
   if (missingKeys.length > 0) {
     throw new Error(
       `OAuth config for source type "${input.sourceType}" is incomplete. Missing: ${missingKeys.join(", ")}`,
     );
   }
 
-  const config = input.pluginConfig as OAuthProviderConfig;
+  const config = input.connectorConfig as OAuthProviderConfig;
   return {
     envClientIdName: config.envClientIdName,
     envClientSecretName: config.envClientSecretName,
@@ -156,14 +158,6 @@ function isExpired(createdAt: string): boolean {
   return Date.now() - createdAtMs > OAUTH_STATE_TTL_MS;
 }
 
-function readBaseUrl(input: { baseUrl?: string } | undefined): string | undefined {
-  const raw = input?.baseUrl?.trim() ?? "";
-  if (raw.length === 0) {
-    return undefined;
-  }
-  return raw;
-}
-
 function parsePendingOauthState(value: unknown): PendingOauthState {
   try {
     return JSON.parse(String(value)) as PendingOauthState;
@@ -175,11 +169,11 @@ function parsePendingOauthState(value: unknown): PendingOauthState {
 function validatePendingOauthState(
   pending: PendingOauthState,
   sourceType: ErrorSourceType,
-  requestedPluginId: string | undefined,
+  requestedConnectorId: string | undefined,
 ): void {
   if (
     pending.sourceType !== sourceType ||
-    (pending.pluginId !== undefined && pending.pluginId !== requestedPluginId) ||
+    (pending.connectorId !== undefined && pending.connectorId !== requestedConnectorId) ||
     pending.codeVerifier.length === 0
   ) {
     throw new Error("Invalid OAuth state payload");
@@ -288,7 +282,7 @@ async function openExternalUrl(url: string, spawnProcess: DesktopExternalUrlSpaw
 export interface DesktopOauthManagerBindings {
   OauthManagerService: new (
     db: DesktopOAuthSettingsDatabase,
-    pluginRuntime?: DesktopPluginRuntimeService,
+    connectorRuntime?: DesktopConnectorRuntimeService,
     options?: DesktopOauthManagerOptions,
   ) => DesktopOauthManagerService;
 }
@@ -299,10 +293,10 @@ export function createDesktopOauthManagerBindings(
   class BoundDesktopOauthManagerService extends DesktopOauthManagerService {
     constructor(
       db: DesktopOAuthSettingsDatabase,
-      pluginRuntime?: DesktopPluginRuntimeService,
+      connectorRuntime?: DesktopConnectorRuntimeService,
       options?: DesktopOauthManagerOptions,
     ) {
-      super(db, pluginRuntime, { defaultRedirectUri, ...options });
+      super(db, connectorRuntime, { defaultRedirectUri, ...options });
     }
   }
 
@@ -319,23 +313,23 @@ type DesktopOauthManagerOptions = {
 export class DesktopOauthManagerService {
   constructor(
     private readonly db: DesktopOAuthSettingsDatabase,
-    private readonly pluginRuntime: DesktopPluginRuntimeService = createDesktopNodePluginRuntimeService(),
+    private readonly connectorRuntime: DesktopConnectorRuntimeService = createDesktopNodeConnectorRuntimeService(),
     private readonly options: DesktopOauthManagerOptions = {},
   ) {}
 
   private getProviderConfig(
     sourceType: ErrorSourceType,
-    pluginId?: string,
+    connectorId?: string,
   ){
-    const pluginConfig = resolvePluginOAuthConfig({
-      runtime: this.pluginRuntime,
+    const connectorConfig = resolveConnectorOAuthConfig({
+      runtime: this.connectorRuntime,
       sourceType,
-      pluginId,
+      connectorId,
     });
 
     const config = mergeOAuthProviderConfig({
       sourceType,
-      pluginConfig: pluginConfig.oauth,
+      connectorConfig: connectorConfig.oauth,
     });
     const defaultRedirectUri = this.options.defaultRedirectUri?.trim();
     let resolvedConfig = config;
@@ -344,7 +338,7 @@ export class DesktopOauthManagerService {
     }
 
     return {
-      pluginId: pluginConfig.pluginId,
+      connectorId: connectorConfig.connectorId,
       config: resolvedConfig,
     };
   }
@@ -355,10 +349,10 @@ export class DesktopOauthManagerService {
   ): Promise<{ state: string; authUrl: string; redirectUri: string }> {
     await this.pruneExpiredPendingStates();
 
-    const pluginId = input?.pluginId?.trim() || undefined;
-    const { config, pluginId: resolvedPluginId } = this.getProviderConfig(
+    const connectorId = input?.connectorId?.trim() || undefined;
+    const { config, connectorId: resolvedConnectorId } = this.getProviderConfig(
       sourceType,
-      pluginId,
+      connectorId,
     );
     let clientId = input?.clientId?.trim() ?? "";
     if (clientId.length === 0) {
@@ -378,11 +372,11 @@ export class DesktopOauthManagerService {
       createHash("sha256").update(codeVerifier).digest(),
     );
 
-    const providerBaseUrl = readBaseUrl(input);
-    const authUrl = await buildPluginAuthorizeUrl({
-      runtime: this.pluginRuntime,
+    const providerBaseUrl = readOptionalString(input?.baseUrl);
+    const authUrl = await buildConnectorAuthorizeUrl({
+      runtime: this.connectorRuntime,
       sourceType,
-      pluginId: resolvedPluginId,
+      connectorId: resolvedConnectorId,
       baseUrl: providerBaseUrl,
       authorize: {
         clientId,
@@ -395,7 +389,7 @@ export class DesktopOauthManagerService {
 
     const record: PendingOauthState = {
       sourceType,
-      pluginId,
+      connectorId,
       codeVerifier,
       createdAt: nowIso(),
     };
@@ -436,16 +430,16 @@ export class DesktopOauthManagerService {
 
     try {
       const pending = parsePendingOauthState(row.value);
-      const requestedPluginId = input.pluginId?.trim() || undefined;
-      validatePendingOauthState(pending, sourceType, requestedPluginId);
+      const requestedConnectorId = input.connectorId?.trim() || undefined;
+      validatePendingOauthState(pending, sourceType, requestedConnectorId);
 
-      const effectivePluginId = pending.pluginId ?? requestedPluginId;
-      const { config, pluginId: resolvedPluginId } = this.getProviderConfig(
+      const effectiveConnectorId = pending.connectorId ?? requestedConnectorId;
+      const { config, connectorId: resolvedConnectorId } = this.getProviderConfig(
         sourceType,
-        effectivePluginId,
+        effectiveConnectorId,
       );
       const pendingBaseUrl = pending.providerBaseUrl;
-      const requestedBaseUrl = readBaseUrl(input);
+      const requestedBaseUrl = readOptionalString(input?.baseUrl);
       if (
         pendingBaseUrl !== undefined &&
         requestedBaseUrl !== undefined &&
@@ -462,10 +456,10 @@ export class DesktopOauthManagerService {
         config,
       );
 
-      const tokens = await exchangePluginCodeForToken({
-        runtime: this.pluginRuntime,
+      const tokens = await exchangeConnectorCodeForToken({
+        runtime: this.connectorRuntime,
         sourceType,
-        pluginId: resolvedPluginId,
+        connectorId: resolvedConnectorId,
         baseUrl: providerBaseUrl,
         exchange: {
           clientId,
@@ -493,10 +487,7 @@ export class DesktopOauthManagerService {
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken ?? null,
         expiresAt,
-        scopes: (tokens.scope ?? "")
-          .split(/\s+/)
-          .map((scope) => scope.trim())
-          .filter((scope) => scope.length > 0),
+        scopes: getNextGrantedScopes([], tokens.scope),
       };
     } finally {
       await this.deletePendingState(key);

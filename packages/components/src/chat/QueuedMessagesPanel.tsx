@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { markHiddenCharacters } from "../lib/mark-hidden-characters";
 import { cn } from "../lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import type { AgentQueuedMessage } from "./types";
@@ -80,6 +81,20 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
     void move(id, queued[insertIndex]?.id ?? null);
   };
 
+  const removeButton = (id: string) => (
+    <QueueTooltip label={t("common.incidents.queue.removeTooltip")}>
+      <button
+        type="button"
+        aria-label={t("common.incidents.queue.remove")}
+        disabled={busyId !== null}
+        onClick={() => { void run(id, () => queue.onRemove(id)); }}
+        className={iconButtonClassName}
+      >
+        <X />
+      </button>
+    </QueueTooltip>
+  );
+
   let steerUnavailable = t("common.incidents.queue.cannotSteer");
   if (!queue.isRunning) steerUnavailable = t("common.incidents.queue.noActiveRun");
 
@@ -128,17 +143,7 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                 </span>
                 <QueuedRowText message={message} />
                 <span className="flex items-center justify-end gap-1">
-                  <QueueTooltip label={t("common.incidents.queue.removeTooltip")}>
-                    <button
-                      type="button"
-                      aria-label={t("common.incidents.queue.remove")}
-                      disabled={busyId !== null}
-                      onClick={() => { void run(message.id, () => queue.onRemove(message.id)); }}
-                      className={iconButtonClassName}
-                    >
-                      <X />
-                    </button>
-                  </QueueTooltip>
+                  {removeButton(message.id)}
                 </span>
               </li>
             ))}
@@ -228,41 +233,35 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
                     )}
                     {!isEditing && (
                       <>
-                        <QueueTooltip label={t("common.incidents.queue.editTooltip")}>
-                          <button
-                            type="button"
-                            aria-label={t("common.incidents.queue.edit")}
-                            disabled={busyId !== null}
-                            onClick={() => { queue.onEdit(message); }}
-                            className={iconButtonClassName}
-                          >
-                            <Pencil />
-                          </button>
-                        </QueueTooltip>
-                        <QueueTooltip label={queue.canSteer ? t("common.incidents.queue.steerTooltip") : steerUnavailable}>
-                          <span className="flex shrink-0">
-                            <button
-                              type="button"
-                              disabled={busyId !== null || !queue.canSteer}
-                              onClick={() => { void run(message.id, () => queue.onSteer(message.id)); }}
-                              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5"
-                            >
-                              <CornerUpRight />
-                              {t("common.incidents.queue.steer")}
-                            </button>
-                          </span>
-                        </QueueTooltip>
-                        <QueueTooltip label={t("common.incidents.queue.removeTooltip")}>
-                          <button
-                            type="button"
-                            aria-label={t("common.incidents.queue.remove")}
-                            disabled={busyId !== null}
-                            onClick={() => { void run(message.id, () => queue.onRemove(message.id)); }}
-                            className={iconButtonClassName}
-                          >
-                            <X />
-                          </button>
-                        </QueueTooltip>
+                        {message.sentBy === undefined && (
+                          <>
+                            <QueueTooltip label={t("common.incidents.queue.editTooltip")}>
+                              <button
+                                type="button"
+                                aria-label={t("common.incidents.queue.edit")}
+                                disabled={busyId !== null}
+                                onClick={() => { queue.onEdit(message); }}
+                                className={iconButtonClassName}
+                              >
+                                <Pencil />
+                              </button>
+                            </QueueTooltip>
+                            <QueueTooltip label={queue.canSteer ? t("common.incidents.queue.steerTooltip") : steerUnavailable}>
+                              <span className="flex shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={busyId !== null || !queue.canSteer}
+                                  onClick={() => { void run(message.id, () => queue.onSteer(message.id)); }}
+                                  className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5"
+                                >
+                                  <CornerUpRight />
+                                  {t("common.incidents.queue.steer")}
+                                </button>
+                              </span>
+                            </QueueTooltip>
+                          </>
+                        )}
+                        {removeButton(message.id)}
                       </>
                     )}
                   </span>
@@ -277,6 +276,7 @@ export function QueuedMessagesPanel({ queue }: { queue: ComposerQueue }) {
 }
 
 function QueuedRowText({ message }: { message: AgentQueuedMessage }) {
+  const { t } = useTranslation();
   const thumbnails = (message.attachments ?? []).filter((attachment) => attachment.type === "image");
   return (
     <>
@@ -292,6 +292,9 @@ function QueuedRowText({ message }: { message: AgentQueuedMessage }) {
       <QueueTooltip label={citationsToPlainText(message.text)}>
         <span className="min-w-0 flex-1 truncate">{citationsToPlainText(message.text)}</span>
       </QueueTooltip>
+      {message.sentBy !== undefined && (
+        <span className="max-w-40 shrink-0 truncate text-muted-foreground">{t("common.incidents.sentBy", { name: markHiddenCharacters(message.sentBy) })}</span>
+      )}
     </>
   );
 }

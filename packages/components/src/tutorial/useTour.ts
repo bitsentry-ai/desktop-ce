@@ -118,6 +118,11 @@ export interface StartTourOpts {
 /** Ends the tour that is running, or that still prepares its page. */
 let closeActiveTour: (() => void) | null = null;
 
+/** True while a tour runs or prepares its page, so other prompts can wait for it. */
+export function isTourActive(): boolean {
+  return closeActiveTour !== null;
+}
+
 /** The element a step points at, or null when it points at nothing on this page (a missing target falls back to body). */
 function resolveStepTarget(step: DriveStep): Element | null {
   const { element } = step;
@@ -290,6 +295,7 @@ export async function startTourDefinition(tourDef: TourDefinition, opts?: StartT
     instance.drive();
   } catch (err) {
     console.error(`[tour:${tourDef.id}] start() failed:`, err);
+    close();
   } finally {
     if (instance === null) close();
   }

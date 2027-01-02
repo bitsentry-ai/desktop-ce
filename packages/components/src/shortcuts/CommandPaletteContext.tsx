@@ -6,7 +6,6 @@ export interface CommandPaletteState {
   open: boolean;
   setOpen: (open: boolean) => void;
   openPalette: () => void;
-  closePalette: () => void;
   togglePalette: () => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
@@ -20,7 +19,6 @@ const UNAVAILABLE: CommandPaletteState = {
   open: false,
   setOpen: noop,
   openPalette: noop,
-  closePalette: noop,
   togglePalette: noop,
   shortcutsOpen: false,
   setShortcutsOpen: noop,
@@ -41,7 +39,6 @@ export function createCommandPalette() {
     available: true, open: false, shortcutsOpen: false,
     setOpen: (open) => { setDialogs(open, !open && state.shortcutsOpen); },
     openPalette: () => { setDialogs(true, false); },
-    closePalette: () => { setDialogs(false, state.shortcutsOpen); },
     togglePalette: () => { setDialogs(!state.open, false); },
     setShortcutsOpen: (open) => { setDialogs(!open && state.open, open); },
     openShortcuts: () => { setDialogs(false, true); },
@@ -55,9 +52,7 @@ export function createCommandPalette() {
   };
 }
 
-const defaultPalette = createCommandPalette();
-
-export function CommandPaletteProvider({ palette = defaultPalette, children }: { palette?: ReturnType<typeof createCommandPalette>; children: ReactNode }) {
+export function CommandPaletteProvider({ palette, children }: { palette: ReturnType<typeof createCommandPalette>; children: ReactNode }) {
   const value = useSyncExternalStore(palette.subscribe, palette.getSnapshot, palette.getSnapshot);
   return <CommandPaletteContext.Provider value={value}>{children}</CommandPaletteContext.Provider>;
 }

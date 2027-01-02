@@ -13,15 +13,9 @@ import {
   toErrorMessage,
   type RunbookMetaPatch,
 } from "./runbookRecordHelpers";
-import type { TranslationFn } from "./types";
+import type { DesktopIpcInvoke, TranslationFn } from "./types";
 import type { DraftReconcileMode } from "./useRunbookCatalogFlow";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type { RunbookRecord } from "../../services/contracts";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 type ToastFn = (options: {
   variant?: "destructive";

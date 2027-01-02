@@ -44,7 +44,6 @@ describe('desktop PostHog exception capture', () => {
     const api = posthog.configureDesktopPosthogRuntime({
       loadPosthogClient: async () => ({
         init: () => undefined,
-        identify: () => undefined,
         capture: () => undefined,
         captureException: (error: unknown) => { received.push(error) },
       }),
@@ -66,7 +65,6 @@ describe('desktop PostHog exception capture', () => {
     const api = posthog.configureDesktopPosthogRuntime({
       loadPosthogClient: async () => ({
         init: () => undefined,
-        identify: () => undefined,
         capture: () => undefined,
         captureException: (error: unknown) => { received.push(error) },
       }),

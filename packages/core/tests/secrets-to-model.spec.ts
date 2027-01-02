@@ -29,7 +29,7 @@ const runbook: RunbookRecord = {
         { key: "Content-Type", value: "text/plain" },
       ],
     },
-    { id: "issues", type: "plugin", title: "Issues", pluginId: "github", pluginActionId: "list_issues", pluginInput: "{}", pluginAuth: `{"token":"${secret}"}` },
+    { id: "issues", type: "connector", title: "Issues", connectorId: "github", connectorActionId: "list_issues", connectorInput: "{}", connectorAuth: `{"token":"${secret}"}` },
   ],
 };
 
@@ -72,10 +72,10 @@ describe("secrets of a runbook step", () => {
     const first = await editStep(context, { ...runbook.actions[0], headers: newer });
     const hidden = [{ key: "authorization", value: "[hidden]" }];
     const second = await editStep(context, { ...runbook.actions[0], headers: hidden }, first.proposal?.id);
-    const plugin = await editStep(context, { ...runbook.actions[1], pluginAuth: "[hidden]" }, second.proposal?.id);
+    const connector = await editStep(context, { ...runbook.actions[1], connectorAuth: "[hidden]" }, second.proposal?.id);
 
     expect(second.proposal?.proposedRunbook.actions[0].headers?.[0].value).toBe("Bearer newer-secret");
-    expect(plugin.proposal?.proposedRunbook.actions[1].pluginAuth).toBe(runbook.actions[1].pluginAuth);
+    expect(connector.proposal?.proposedRunbook.actions[1].connectorAuth).toBe(runbook.actions[1].connectorAuth);
   });
 
   it("show a variable in a URL and hide a whole value with a space", async () => {
@@ -108,9 +108,9 @@ describe("secrets of a runbook step", () => {
   });
 
   it("stay in the step when the model leaves the field out", async () => {
-    const [{ url }, { pluginId, pluginActionId }] = runbook.actions;
+    const [{ url }, { connectorId, connectorActionId }] = runbook.actions;
     const update = { id: "update", type: "http" as const, title: "Update", method: "POST" as const, url };
-    const issues = { id: "issues", type: "plugin" as const, title: "Issues", pluginId, pluginActionId };
+    const issues = { id: "issues", type: "connector" as const, title: "Issues", connectorId, connectorActionId };
     const context = editContext();
     const first = await editStep(context, { ...update, title: "Update the page" });
     const second = await editStep(context, { ...issues, title: "Open issues" }, first.proposal?.id);
@@ -163,7 +163,7 @@ describe("secrets of a runbook step", () => {
     ["Authorization", { ...runbook.actions[0], headers: [{ key: "Authorization", value: "Bearer [hidden]" }] }],
     ["Authorization", { ...runbook.actions[0], headers: [{ key: "Authorization", value: "[RE\u2060DACTED]" }] }],
     ["X-Honeycomb-Team", { ...runbook.actions[0], headers: [{ key: "X-Honeycomb-Team", value: "[hidden]" }] }],
-    ["pluginAuth", { ...runbook.actions[1], pluginAuth: '{"token":"[hidden]"}' }],
+    ["connectorAuth", { ...runbook.actions[1], connectorAuth: '{"token":"[hidden]"}' }],
     ["token", { ...runbook.actions[0], url: "https://status.example.test/?token=[hidden]" }],
     ["URL", { ...runbook.actions[0], url: "https://status.example.test/%5Bhidden%5D" }],
   ])("are never replaced by a mark in %s", async (field, action) => {

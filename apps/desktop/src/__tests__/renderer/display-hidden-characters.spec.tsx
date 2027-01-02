@@ -1,32 +1,31 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { IntegrationConnection, IntegrationResource } from "@bitsentry-ce/core/features/plugins";
+import type { ConnectorConnection, ConnectorResource } from "@bitsentry-ce/core/features/connectors";
 import { ToolCard } from "@bitsentry-ce/components/chat/ToolCallCard";
 import { TurnTimeline } from "@bitsentry-ce/components/chat/TurnTimeline";
 import type { ToolCallCard } from "@bitsentry-ce/components/chat/types";
-import DataSourcesManager from "@bitsentry-ce/components/integrations/DataSourcesManager";
-import { IntegrationConnectionsPanel } from "@bitsentry-ce/components/integrations/IntegrationConnectionsPanel";
+import DataSourcesManager from "@bitsentry-ce/components/connectors/DataSourcesManager";
+import { ConnectorConnectionsPanel } from "@bitsentry-ce/components/connectors/ConnectorConnectionsPanel";
 import { RunbookLibraryView } from "@bitsentry-ce/components/desktop/runbook/RunbookLibraryView";
 import { RunbookEditorHeader } from "@bitsentry-ce/components/desktop/runbook/RunbookEditorHeader";
 import IncidentsPage from "@bitsentry-ce/components/investigation/Incidents";
-import { IntegrationSourcesView } from "@bitsentry-ce/components/investigation/IntegrationSourcesView";
+import { ConnectorSourcesView } from "@bitsentry-ce/components/investigation/ConnectorSourcesView";
 import { EditableTitle } from "@bitsentry-ce/components/investigation/incidents/EditableTitle";
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { useIncidentListStore } from "@bitsentry-ce/components/investigation/incidents/incidentListStore";
 import * as NavbarModule from "@bitsentry-ce/components/layout/Navbar";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
 import { FetchErrorState } from "@bitsentry-ce/components/runbook/results/ResultsStates";
-import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
-import type { BitsentryServicePorts, ErrorSourceRow, PluginDescriptor } from "@bitsentry-ce/components/services/contracts";
-import { IntegrationPermissions } from "@bitsentry-ce/components/settings/IntegrationPermissions";
+import type { ErrorSourceRow, ConnectorDescriptor } from "@bitsentry-ce/components/services/contracts";
+import { ConnectorPermissions } from "@bitsentry-ce/components/settings/ConnectorPermissions";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { createAgentServicePort } from "../helpers/createAgentServicePort";
 import { createRunbookServices } from "../helpers/createRunbookServices";
+import { expectMarked, show } from "../helpers/hiddenCharacters";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 spyOnTranslation((key, options) => {
@@ -39,7 +38,7 @@ vi.spyOn(NavbarModule, "default").mockReturnValue(<></>);
 
 const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 
-const plugin: PluginDescriptor = {
+const connector: ConnectorDescriptor = {
   id: "acme.tickets",
   name: "Ac\u200Bme",
   version: "1.0.0",
@@ -64,24 +63,11 @@ const plugin: PluginDescriptor = {
   actions: [],
 };
 
-function show(ui: ReactNode, services: Partial<BitsentryServicePorts> = {}) {
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <BitsentryServicesProvider services={{ runbooks: createRunbookServices({}), ...services }}>{ui}</BitsentryServicesProvider>
-    </QueryClientProvider>,
-  );
-}
-
-function expectMarked(texts: string[]) {
-  for (const text of texts) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
-  for (const hidden of ["\u200B", "\u202E"]) expect(document.body.innerHTML).not.toContain(hidden);
-}
-
 afterEach(cleanup);
 
 describe("hidden characters outside approval screens", () => {
   it("marks them on a ticket card and links to the stored address", () => {
-    const row: IntegrationResource = {
+    const row: ConnectorResource = {
       threadId: "thread-1",
       connectionId: CONNECTION_ID,
       connectionName: "Pro\u200Bd",
@@ -93,19 +79,20 @@ describe("hidden characters outside approval screens", () => {
       observedAt: "2026-12-01T10:00:00.000Z",
     };
     const onSelect = vi.fn();
-    show(<IntegrationSourcesView threadId="thread-1" rows={[row]} failed={false} disabled={false} onSelect={onSelect} />);
+    show(<ConnectorSourcesView threadId="thread-1" rows={[row]} failed={false} disabled={false} onSelect={onSelect} />);
 
     const link = screen.getByRole("link");
     expect(link.getAttribute("href")).toBe(row.url);
     link.removeAttribute("href");
-    expectMarked(["Pro\uFFFDd", "Disk \uFFFDlluf", "Inci\uFFFDdent #4\uFFFD2", "ne\uFFFDw", "Op\uFFFDs"]);
-    fireEvent.click(screen.getByRole("button", { name: "incidents.integrationResources.useAsSource" }));
+    expectMarked(["Pro\uFFFDd", "Disk \uFFFDlluf", "Inci\uFFFDdent #4\uFFFD2", "ne\uFFFDw"]);
+    expect(screen.getByTitle(/Op\uFFFDs/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "incidents.connectorResources.useAsSource" }));
     expect(onSelect).toHaveBeenCalledWith(row, true);
   });
 
   it("marks them in the priority of a ticket without a deadline target", () => {
     const level = { target: null, startedAt: "2026-12-01T10:00:00.000Z", dueAt: null, metAt: null, met: false };
-    show(<IntegrationSourcesView threadId="thread-1" rows={[{
+    show(<ConnectorSourcesView threadId="thread-1" rows={[{
       threadId: "thread-1",
       connectionId: CONNECTION_ID,
       connectionName: "Prod",
@@ -117,13 +104,13 @@ describe("hidden characters outside approval screens", () => {
       observedAt: "2026-12-01T10:00:00.000Z",
     }]} failed={false} disabled={false} />);
 
-    expect(screen.getAllByText("incidents.integrationResources.deadlines.priority Hi\uFFFDgh")).toHaveLength(3);
+    expect(screen.getAllByText("incidents.connectorResources.deadlines.priority Hi\uFFFDgh")).toHaveLength(3);
     expect(document.body.innerHTML).not.toContain("\u202E");
   });
 
   it("marks them in action permissions and saves the stored action", async () => {
     const save = vi.fn(() => Promise.reject(new Error("Not\u202E saved")));
-    show(<IntegrationPermissions connectionId={CONNECTION_ID} service={{
+    show(<ConnectorPermissions connectionId={CONNECTION_ID} service={{
       canEdit: true,
       list: () => Promise.resolve([{ actionId: "clo\u200Bse", label: "Clo\u202Ese", riskLevel: "write", mode: "restricted", approverUserIds: [], hardDenied: false }]),
       listUsers: () => Promise.resolve([{ id: 7, name: "Pa\u200Bt", email: "pat\u202E@example.com" }]),
@@ -134,39 +121,39 @@ describe("hidden characters outside approval screens", () => {
     fireEvent(details, new Event("toggle"));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Pa\uFFFDt (pat\uFFFD@example.com)" }));
-    fireEvent.click(screen.getByRole("button", { name: "settings.integrationPermissions.save" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.connectorPermissions.save" }));
     expect(await screen.findByText("Not\uFFFD saved")).toBeTruthy();
     expect(save).toHaveBeenCalledWith({ connectionId: CONNECTION_ID, actionId: "clo\u200Bse", mode: "restricted", approverUserIds: [7] });
     expectMarked(["Clo\uFFFDse", "clo\uFFFDse"]);
   });
 
   it("marks them in the connections list and form", async () => {
-    const connection: IntegrationConnection = {
+    const connection: ConnectorConnection = {
       id: "conn\u200Bection-1",
       name: "Pro\u200Bd",
-      pluginId: plugin.id,
+      connectorId: connector.id,
       enabled: true,
       target: "https://tickets.example/a\u202Eb",
       authMode: "token",
       availability: "configured",
       actions: [],
     };
-    const service = { list: () => Promise.resolve([connection]), listPlugins: () => Promise.resolve([plugin]), save: () => Promise.resolve(), remove: vi.fn(() => Promise.resolve()) };
-    show(<IntegrationConnectionsPanel service={service} startNew />);
+    const service = { list: () => Promise.resolve([connection]), listConnectors: () => Promise.resolve([connector]), save: () => Promise.resolve(), remove: vi.fn(() => Promise.resolve()) };
+    show(<ConnectorConnectionsPanel service={service} startNew />);
 
     expect(await screen.findByLabelText("Ad\uFFFDdress")).toBeTruthy();
     expectMarked(["Pro\uFFFDd", "Ac\uFFFDme", "tickets.example/a\uFFFDb", "K\uFFFDey"]);
-    fireEvent.keyDown(screen.getByRole("button", { name: "settings.integrationConnections.moreActions Pro\uFFFDd" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "settings.connectorConnections.moreActions Pro\uFFFDd" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem"));
-    expect(await screen.findByText("settings.integrationConnections.removeTitle Pro\uFFFDd")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "settings.integrationConnections.remove" }));
+    expect(await screen.findByText("settings.connectorConnections.removeTitle Pro\uFFFDd")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "settings.connectorConnections.remove" }));
     expect(service.remove).toHaveBeenCalledWith(connection.id);
   });
 
-  it("marks them in plugin settings and installs the stored plugin", async () => {
+  it("marks them in connector settings and installs the stored connector", async () => {
     const source: ErrorSourceRow = {
       id: "source-1",
-      pluginId: plugin.id,
+      connectorId: connector.id,
       sourceType: "ac\u202Eme",
       name: "Pro\u200Bd errors",
       syncEnabled: false,
@@ -180,8 +167,8 @@ describe("hidden characters outside approval screens", () => {
     show(<DataSourcesManager />, {
       errorSources: { getAll: () => Promise.resolve([source]) },
       settings: { getSystemSettings: () => Promise.resolve({}) },
-      plugins: {
-        list: () => Promise.resolve([plugin]),
+      connectors: {
+        list: () => Promise.resolve([connector]),
         listDamaged: () => Promise.resolve([{ id: "bro\u200Bken", reason: "Bad\u202E file" }]),
         listAvailable: () => Promise.resolve({ indexUrl: "", data: [{ name: "ne\u200Bw", description: "He\u202Elps", artifactUrl: "", installed: false }] }),
         installFromIndex,
@@ -195,7 +182,7 @@ describe("hidden characters outside approval screens", () => {
     expect(await screen.findByPlaceholderText("pa\uFFFDste")).toBeTruthy();
     expectMarked(["To\uFFFDken", "Se\uFFFDcret", "E\uFFFDU"]);
     fireEvent.click(screen.getByRole("button", { name: "common.actions.cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "common.dataSourcesManager.installPlugin" }));
+    fireEvent.click(screen.getByRole("button", { name: "common.dataSourcesManager.installConnector" }));
     expect(await screen.findByText("He\uFFFDlps")).toBeTruthy();
     fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [new File([""], "a\u202Esj.nigulp.js")] } });
     expectMarked(["ne\uFFFDw", "a\uFFFDsj.nigulp.js"]);

@@ -62,9 +62,11 @@ function stepStatusTextClass(
 }
 
 function StepError({
+  className = "mt-2 truncate text-xs text-destructive",
   error,
   host,
 }: {
+  className?: string;
   error: string | undefined;
   host: RunStepsHost;
 }) {
@@ -74,7 +76,7 @@ function StepError({
   }
 
   return (
-    <div className="mt-2 truncate text-xs text-destructive">
+    <div className={className}>
       {markHiddenCharacters(host.describeError?.(error) ?? translateAgentError(error, t))}
     </div>
   );
@@ -186,25 +188,6 @@ function getStepOutputEmptyMessage(
   return t("runbooks.results.noOutputCapturedForThis");
 }
 
-function StepOutputError({
-  error,
-  host,
-}: {
-  error: string | undefined;
-  host: RunStepsHost;
-}) {
-  const { t } = useTranslation();
-  if (error === undefined || error === "") {
-    return null;
-  }
-
-  return (
-    <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs whitespace-pre-wrap text-destructive">
-      {markHiddenCharacters(host.describeError?.(error) ?? translateAgentError(error, t))}
-    </div>
-  );
-}
-
 function StepInput({ input }: { input: RunbookExecutionStepRecord["input"] }) {
   const { t } = useTranslation();
   if (input === undefined || Object.keys(input).length === 0) {
@@ -240,7 +223,11 @@ function SelectedStepOutput({
         )}
       </div>
       <StepInput input={step.input} />
-      <StepOutputError error={step.error} host={host} />
+      <StepError
+        className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs whitespace-pre-wrap text-destructive"
+        error={step.error}
+        host={host}
+      />
       <div>
         <RunOutputBlock
           value={step.output ?? ""}

@@ -1,15 +1,15 @@
 import { useMemo } from "react";
-import { DEADLINE_LEVELS, needsAction, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type IntegrationResource } from "@bitsentry-ce/core/features/plugins";
+import { DEADLINE_LEVELS, needsAction, ticketDeadlineStatus, type DeadlineLevel, type DeadlineStatus, type ConnectorResource } from "@bitsentry-ce/core/features/connectors";
 import type { ArtifactsPanelSummary } from "./artifacts-panel-state";
 import { useRunbookResults, useRunbookResultsSelection, type IncidentArtifactsMessage } from "./IncidentArtifactsRail";
-import { usePolledActionRows, usePolledDeliveryRows, usePolledResourceRows } from "./IncidentIntegrationsRail";
-import { orderOperations, type IntegrationOperationsPort } from "./IntegrationActionsView";
-import { needsReview, orderDeliveries, type IntegrationDeliveriesPort } from "./IntegrationDeliveriesView";
-import type { IntegrationResourcesPort } from "./IntegrationSourcesView";
+import { usePolledActionRows, usePolledDeliveryRows, usePolledResourceRows } from "./IncidentConnectorsRail";
+import { orderOperations, type ConnectorOperationsPort } from "./ConnectorActionsView";
+import { needsReview, orderDeliveries, type ConnectorDeliveriesPort } from "./ConnectorDeliveriesView";
+import type { ConnectorResourcesPort } from "./ConnectorSourcesView";
 import { useNow } from "../hooks/useNow";
 
 /** Linked tickets with a running L1 or L2 clock: overdue first, then the nearest deadline. */
-export function ticketsAwaitingResponse(rows: IntegrationResource[], now: number): Array<{ row: IntegrationResource; level: DeadlineLevel; status: Extract<DeadlineStatus, { kind: "pending" | "overdue" }> }> {
+export function ticketsAwaitingResponse(rows: ConnectorResource[], now: number): Array<{ row: ConnectorResource; level: DeadlineLevel; status: Extract<DeadlineStatus, { kind: "pending" | "overdue" }> }> {
   return rows.flatMap((row) => {
     if (row.resourceType !== "ticket" || row.state.deleted === true) return [];
     const status = ticketDeadlineStatus(row.state, now);
@@ -20,7 +20,7 @@ export function ticketsAwaitingResponse(rows: IntegrationResource[], now: number
   }).sort((a, b) => Date.parse(a.status.dueAt) - Date.parse(b.status.dueAt));
 }
 
-function earliestDeadlineAt(rows: IntegrationResource[]): number | null {
+function earliestDeadlineAt(rows: ConnectorResource[]): number | null {
   const dueTimes: number[] = [];
   for (const row of rows) {
     if (row.resourceType !== "ticket" || row.state.deleted === true) continue;
@@ -40,9 +40,9 @@ interface ArtifactSources {
   threadId: string;
   messages: IncidentArtifactsMessage[];
   sessionId?: string | null;
-  resources?: IntegrationResourcesPort;
-  operations?: IntegrationOperationsPort;
-  deliveries?: IntegrationDeliveriesPort;
+  resources?: ConnectorResourcesPort;
+  operations?: ConnectorOperationsPort;
+  deliveries?: ConnectorDeliveriesPort;
 }
 
 export function useIncidentArtifactsData({ threadId, messages, sessionId, resources, operations, deliveries }: ArtifactSources) {

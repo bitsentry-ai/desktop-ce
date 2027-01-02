@@ -46,20 +46,23 @@
   --ring: 167 100% 30%;
 
   /*
-   * --- Status: three colour families only. Success is the brand green, warning is a strong neutral a step off the
-   * text colour (it marks what needs a person with weight and an icon, not a new hue), info is a quiet neutral, and red
-   * is kept for errors.
+   * --- Status: three colour families, and one amber. Success is the brand green, warning is a strong neutral a step
+   * off the text colour (it marks a caution with weight and an icon, not a new hue), info is a quiet neutral, and red
+   * is kept for errors. Amber (--attention) has one meaning only: this waits for the person who is reading. Do not use
+   * it for a warning.
    */
   --destructive: 0 74% 42%;
   --destructive-foreground: 0 0% 100%;
   --success: 167 100% 26%;
   --warning: 0 0% 15%;
   --info: 0 0% 40%;
+  --attention: 38 92% 50%;
   /* Status text: AA (>= 4.5:1) on the surface and on a 12% status tint. */
   --success-text: 167 100% 21%;
   --warning-text: 0 0% 22%;
   --destructive-text: 0 74% 40%;
   --info-text: 0 0% 32%;
+  --attention-text: 32 95% 30%;
   /*
    * The status text colours under names Sonner does not use. Sonner sets its own --success-text, --info-text and
    * --warning-text on the toaster, so inside a toast those names stop meaning ours. These resolve here at the root
@@ -142,10 +145,12 @@
   --success: 166 100% 41%;
   --warning: 0 0% 85%;
   --info: 0 0% 65%;
+  --attention: 38 92% 55%;
   --success-text: 166 80% 52%;
   --warning-text: 0 0% 82%;
   --destructive-text: 0 85% 72%;
   --info-text: 0 0% 72%;
+  --attention-text: 40 95% 65%;
 
   /* --- Scrollbar --- */
   --scrollbar-track: 0 0% 0% / 0;

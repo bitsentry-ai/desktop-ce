@@ -1,11 +1,11 @@
 import { access } from 'fs/promises'
 import path from 'path'
 import { spawn } from 'child_process'
+import { waitForExitCode } from './cli-test-helpers.js'
 
 interface RunPackagedCliSmokeOptions {
   desktopDir: string
   candidateWrapperPaths: string[]
-  defaultTestScriptRelativePath?: string
 }
 
 async function pathExists(targetPath: string): Promise<boolean> {
@@ -52,18 +52,9 @@ async function resolvePackagedCliPath(
   )
 }
 
-async function waitForExitCode(child: ReturnType<typeof spawn>): Promise<number | null> {
-  return new Promise((resolve) => {
-    child.once('close', (code) => {
-      resolve(code)
-    })
-  })
-}
-
 export async function runPackagedCliSmoke({
   desktopDir,
   candidateWrapperPaths,
-  defaultTestScriptRelativePath = path.join('scripts', 'dist', 'cli-smoke-test.js'),
 }: RunPackagedCliSmokeOptions): Promise<void> {
   const explicit = readFlagValue('--wrapper-path')
   let packagedCliPath = explicit
@@ -73,7 +64,7 @@ export async function runPackagedCliSmoke({
 
   let testScriptPath = readFlagValue('--test-script')
   if (testScriptPath === null) {
-    testScriptPath = path.resolve(desktopDir, defaultTestScriptRelativePath)
+    testScriptPath = path.resolve(desktopDir, 'scripts', 'dist', 'cli-smoke-test.js')
   }
 
   const child = spawn(process.execPath, [testScriptPath], {

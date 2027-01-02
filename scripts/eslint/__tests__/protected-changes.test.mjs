@@ -82,6 +82,6 @@ describe("protectedChanges", () => {
   });
 
   it("ignores the submodules, which run their own guard", () => {
-    assert.deepEqual(protectedChanges([{ filename: "packages/plugins/github/eslint.config.mjs", status: "modified" }]), []);
+    assert.deepEqual(protectedChanges([{ filename: "packages/connectors/github/eslint.config.mjs", status: "modified" }]), []);
   });
 });

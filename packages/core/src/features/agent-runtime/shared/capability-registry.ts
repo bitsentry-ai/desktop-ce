@@ -82,13 +82,3 @@ export function validateToolInput(toolName: string, input: unknown): JsonValue {
   }
   return jsonValueSchema.parse(tool.inputSchema.parse(input))
 }
-
-/**
- * Check if a tool exists.
- *
- * @param name - Tool name
- * @returns True if tool exists
- */
-export function hasTool(name: string): boolean {
-  return toolRegistry.has(name)
-}

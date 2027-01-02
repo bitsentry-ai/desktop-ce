@@ -1,4 +1,4 @@
-import type { AgentServicePort, PluginsServicePort } from "../services";
+import type { AgentServicePort, ConnectorsServicePort } from "../services";
 import { z } from "zod";
 import { useSyncExternalStore } from "react";
 
@@ -121,10 +121,10 @@ export async function findIncidentsNeedingInput(
   incidentIds: string[],
   ports: {
     agent?: Pick<AgentServicePort, "listRunbookAuthoringProposals">;
-    plugins?: Pick<PluginsServicePort, "getCustomerReportIntake">;
+    connectors?: Pick<ConnectorsServicePort, "getCustomerReportIntake">;
   },
 ): Promise<Set<string>> {
-  const { agent, plugins } = ports;
+  const { agent, connectors } = ports;
   const needsInput = await Promise.all(
     incidentIds.map(async (incidentId) => {
       let pendingDraft = Promise.resolve(false);
@@ -137,8 +137,8 @@ export async function findIncidentsNeedingInput(
           .catch(() => false);
       }
       let openQuestion = Promise.resolve(false);
-      if (plugins?.getCustomerReportIntake !== undefined) {
-        openQuestion = plugins
+      if (connectors?.getCustomerReportIntake !== undefined) {
+        openQuestion = connectors
           .getCustomerReportIntake(incidentId)
           .then((intake) => intake?.status === "open" && intake.question !== null)
           .catch(() => false);

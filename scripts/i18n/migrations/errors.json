@@ -11,7 +11,7 @@
   "common.errorBoundary.tryAgain": "errors.boundary.tryAgain",
   "common.errorFallback.somethingWentWrong": "errors.fallback.somethingWentWrong",
   "common.errorFallback.ourTeamHasBeenNotified": "errors.fallback.teamNotified",
-  "common.integrations.failedToLoadIntegrations": "errors.integrations.failedToLoad",
+  "common.connectors.failedToLoadConnectors": "errors.connectors.failedToLoad",
   "common.lessonsLearnedDialog.failedToUpdate": "errors.lessonsLearned.failedToUpdate",
   "common.lockScreen.invalidCode": "errors.lockScreen.invalidCode",
   "common.magicLinkLogin.pleaseEnterYourEmailAddress": "errors.magicLinkLogin.missingEmail",

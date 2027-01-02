@@ -19,6 +19,7 @@ import {
 import { Label } from "@bitsentry-ce/components/ui/label";
 import { Textarea } from "@bitsentry-ce/components/ui/textarea";
 import { useTranslation } from "@bitsentry-ce/i18n";
+import { isTourActive } from "../tutorial/useTour";
 
 const FEEDBACK_STATE_KEY = "bitsentry.analytics.betaFeedbackState";
 
@@ -40,7 +41,7 @@ type RunbookTerminalAnalyticsDetail = {
   has_shell_step?: boolean;
   has_ai_step?: boolean;
   has_http_step?: boolean;
-  has_plugin_step?: boolean;
+  has_connector_step?: boolean;
   has_external_source_step?: boolean;
   run_duration_ms?: number;
 };
@@ -162,7 +163,7 @@ function sharedPromptProperties(
     has_shell_step: detail.has_shell_step,
     has_ai_step: detail.has_ai_step,
     has_http_step: detail.has_http_step,
-    has_plugin_step: detail.has_plugin_step,
+    has_connector_step: detail.has_connector_step,
     has_external_source_step: detail.has_external_source_step,
     run_duration_ms: detail.run_duration_ms,
   };
@@ -179,7 +180,7 @@ function readTerminalAnalyticsDetail(input: unknown): RunbookTerminalAnalyticsDe
     has_shell_step: boolVal(detail.has_shell_step),
     has_ai_step: boolVal(detail.has_ai_step),
     has_http_step: boolVal(detail.has_http_step),
-    has_plugin_step: boolVal(detail.has_plugin_step),
+    has_connector_step: boolVal(detail.has_connector_step),
     has_external_source_step: boolVal(detail.has_external_source_step),
     run_duration_ms: finiteNum(detail.run_duration_ms),
   };
@@ -205,7 +206,7 @@ export function publishRunbookTerminalAnalytics(summary: JsonInputObject): void 
   const detail = readTerminalAnalyticsDetail(summary);
   if (detail === null || detail.status !== "completed") return;
   const state = updateStateForExecution(detail);
-  if (prompt !== null) return;
+  if (prompt !== null || isTourActive()) return;
   let kind: PromptKind;
   if (!state.firstInvestigationPromptResolved) kind = "first_investigation";
   else if (state.terminalRunCount >= 3 && !state.productMarketFitPromptResolved) kind = "product_market_fit";
@@ -357,5 +358,3 @@ export function DesktopBetaFeedbackPrompts({
     </Dialog>
   );
 }
-
-export default DesktopBetaFeedbackPrompts;

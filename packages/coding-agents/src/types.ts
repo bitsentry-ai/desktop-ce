@@ -3,10 +3,8 @@ import type {
   CLIProbeErrorKind,
   CLIProbeResult,
   CliCompatibilityStatus,
-  ProviderSteerHandleDelta,
   ProviderStreamDelta,
   ProviderTokenUsage,
-  ProviderTokenUsageDelta,
 } from '@bitsentry-ce/agent-providers'
 
 export type LocalAiProviderKey = AgentProviderKey
@@ -64,13 +62,7 @@ export const DEFAULT_LOCAL_AI_SETTINGS: LocalAiSettings = {
   },
 }
 
-/**
- * The running turn can take a steer through `steer`, or no longer can when it
- * is null. Only providers with a mid-turn input API send this.
- */
-export type LocalAiSteerHandleDelta = ProviderSteerHandleDelta
 export type LocalAiTokenUsage = ProviderTokenUsage
-export type LocalAiTokenUsageDelta = ProviderTokenUsageDelta
 export type LocalAiStreamDelta = ProviderStreamDelta
 
 export interface LocalAiExecutionResult {
@@ -85,17 +77,4 @@ export interface LocalAiExecutionResult {
    * Callers use this to fail loudly instead of returning an empty result.
    */
   error?: string
-}
-
-export interface LocalAiHostToolDefinition {
-  name: string
-  description: string
-  inputShape: import('zod').ZodRawShape
-}
-
-export interface LocalAiHostToolTransport {
-  tools: readonly LocalAiHostToolDefinition[]
-  execute(
-    toolCall: import('@bitsentry-ce/core/features/agent-runtime').AgentToolCall,
-  ): Promise<import('@bitsentry-ce/core/features/agent-runtime').AgentToolResult>
 }

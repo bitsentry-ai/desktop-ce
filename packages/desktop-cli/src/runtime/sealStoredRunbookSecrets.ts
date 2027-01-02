@@ -49,7 +49,7 @@ async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise
   const loginVault = { sealPayload: async (id: string, value: string) => vault.sealPayload(id, await collect(id, value)) }
   // A proposal is compared with its runbook, so the same login must get the same sealed text in both.
   const sealed = new Map<string, string | undefined>()
-  await rewriteText(client, { table: 'RunbookAction', column: 'url', where: `"type" = 'plugin' AND "url" IS NOT NULL` }, async (login) => {
+  await rewriteText(client, { table: 'RunbookAction', column: 'url', where: `"type" = 'connector' AND "url" IS NOT NULL` }, async (login) => {
     if (!sealed.has(login)) sealed.set(login, await sealLogin(loginVault, login))
     return sealed.get(login)
   })
@@ -57,7 +57,7 @@ async function sealSecrets(client: DbClient, vault: RunbookSecretVault): Promise
     (value) => sealSecret(vault, value))
 
   // An old revision, a proposal, a run or a message can hold a login that its step no longer has.
-  const withLogin = (table: string, column: string) => ({ table, column, where: `instr("${column}", 'pluginAuth') > 0` })
+  const withLogin = (table: string, column: string) => ({ table, column, where: `instr("${column}", 'connectorAuth') > 0` })
   const seal = (json: string) => sealLoginsIn(loginVault, json, sealed)
   await rewriteText(client, withLogin('RunbookVersion', 'actionsJson'), seal)
   await rewriteText(client, withLogin('RunbookAuthoringProposal', 'proposalJson'), seal)

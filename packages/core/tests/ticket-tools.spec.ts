@@ -2,9 +2,9 @@ import type { JsonInputObject, JsonObject } from "../src/shared/json";
 import { describe, expect, it } from 'vitest'
 import { ticketOperation, ticketOperationToolSchema } from '../src/features/agent-runtime/ticket-tools'
 import type { HostToolContext } from '../src/features/agent-runtime/host-tools'
-import type { IntegrationActionInput } from '../src/features/agent-runtime/integration-tools'
-import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
-import type { DesktopPluginDescriptor, IntegrationResource } from '../src/features/plugins'
+import type { ConnectorActionInput } from '../src/features/agent-runtime/connector-tools'
+import { itopTicketMappingSchema } from '../src/features/connectors/itop-ticket-mapping'
+import type { DesktopConnectorDescriptor, ConnectorResource } from '../src/features/connectors'
 
 const production = '11111111-1111-4111-8111-111111111111'
 const staging = '22222222-2222-4222-8222-222222222222'
@@ -68,7 +68,7 @@ const itopFieldType = (key: string) => {
   if (key === 'fields') return 'json' as const
   return ['id', 'limit', 'page'].includes(key) ? 'number' as const : 'string' as const
 }
-const plugin: DesktopPluginDescriptor = {
+const connector: DesktopConnectorDescriptor = {
   id: 'itop', name: 'iTop', version: '1.0.0', type: 'data_source', description: 'Tickets', auth: { fields: [] },
   actions: [
     ...['get_object', 'list_objects'].map((id) => ({ id, riskLevel: 'read' as const })),
@@ -82,32 +82,32 @@ const plugin: DesktopPluginDescriptor = {
 }
 
 /** Fake iTop: serves each connection's own tickets and records every action it receives. */
-function remote(resources?: IntegrationResource[]) {
+function remote(resources?: ConnectorResource[]) {
   const received: Array<{ connectionId: string; actionId: string; id?: unknown }> = []
   const context: HostToolContext = {
     gateway: {} as HostToolContext['gateway'], session: { id: 'session' },
-    pluginRuntime: { listPlugins: () => [plugin] },
-    integrationConnections: {
+    connectorRuntime: { listConnectors: () => [connector] },
+    connectorConnections: {
       list: async () => ([production, staging] as const).map((id) => ({
-        id, name: id === production ? 'Production' : 'Staging', pluginId: 'itop' as const, enabled: true, authMode: 'token' as const,
-        availability: 'configured' as const, target: 'https://itop.example', actions: plugin.actions, ticketMapping: mappings[id],
+        id, name: id === production ? 'Production' : 'Staging', connectorId: 'itop' as const, enabled: true, authMode: 'token' as const,
+        availability: 'configured' as const, target: 'https://itop.example', actions: connector.actions, ticketMapping: mappings[id],
       })),
       ...(resources === undefined ? {} : { listResources: async () => resources }),
-      executeRead: async (request: IntegrationActionInput) => {
+      executeRead: async (request: ConnectorActionInput) => {
         received.push({ connectionId: request.connectionId, actionId: request.actionId, id: request.input.id })
         if (request.actionId === 'list_objects' && typeof request.input.query === 'string' && /^SELECT (Organization|Person) /.test(request.input.query)) {
           const found = directoryQuery(request.input.query)
           const objects = Object.fromEntries(found.rows.slice(0, Number(request.input.limit ?? 25)).map(({ id, ...fields }) => [
             `${found.className}::${String(id)}`, { code: 0, key: String(id), class: found.className, fields: { ...fields, friendlyname: Object.values(fields).join(' ') } },
           ]))
-          return { pluginId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects } }
+          return { connectorId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects } }
         }
         const id = Number(request.input.id)
         const ticket = tickets.get(request.connectionId)?.get(id)
         if (request.actionId !== 'get_object' || ticket === undefined) {
-          return { pluginId: 'itop', actionId: request.actionId, ok: false, status: 404, summary: 'iTop object was not found' }
+          return { connectorId: 'itop', actionId: request.actionId, ok: false, status: 404, summary: 'iTop object was not found' }
         }
-        return { pluginId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects: { [`${String(request.input.class)}::${id}`]: { code: 0, fields: ticket } } } }
+        return { connectorId: 'itop', actionId: request.actionId, ok: true, status: 200, summary: 'ok', data: { code: 0, objects: { [`${String(request.input.class)}::${id}`]: { code: 0, fields: ticket } } } }
       },
     },
   }
@@ -333,7 +333,7 @@ describe('ticket operations', () => {
   })
 })
 
-const stored = (connectionId: string, externalId: string, state: IntegrationResource['state']): IntegrationResource => ({
+const stored = (connectionId: string, externalId: string, state: ConnectorResource['state']): ConnectorResource => ({
   threadId: 'thread', connectionId, connectionName: 'Production', resourceType: 'ticket', externalId,
   url: `https://itop.example/pages/UI.php?operation=details&class=UserRequest&id=${externalId}`, title: 'Disk full', state, observedAt: '2026-09-30T09:00:00.000Z',
 })
@@ -419,11 +419,11 @@ describe('ticket create from a customer report', () => {
 
   it('puts the report in the private log only and passes it to the proposal', async () => {
     const { context } = remote()
-    const proposals: Array<{ request: IntegrationActionInput; meta: unknown }> = []
-    context.integrationConnections = {
-      ...context.integrationConnections!,
+    const proposals: Array<{ request: ConnectorActionInput; meta: unknown }> = []
+    context.connectorConnections = {
+      ...context.connectorConnections!,
       getCustomerReport: async (id: string) => id === report.id ? report : null,
-      proposeWrite: async (request: IntegrationActionInput, meta?: unknown) => { proposals.push({ request, meta }); return { id: 'proposal' } as never },
+      proposeWrite: async (request: ConnectorActionInput, meta?: unknown) => { proposals.push({ request, meta }); return { id: 'proposal' } as never },
     }
     await run(context, { connectionId: production, operation: 'create', fields: { title: 'Mail outage', caller: 'Ana' }, customerReportId: report.id })
 
@@ -437,20 +437,20 @@ describe('ticket create from a customer report', () => {
 
   it('refuses an unknown report and a report on a non-create operation without proposing', async () => {
     const { context } = remote()
-    context.integrationConnections = { ...context.integrationConnections!, getCustomerReport: async () => null }
+    context.connectorConnections = { ...context.connectorConnections!, getCustomerReport: async () => null }
     await expect(run(context, { connectionId: production, operation: 'create', fields: { title: 'x', caller: 'Ana' }, customerReportId: report.id })).resolves.toMatchObject({ error: { code: 'CUSTOMER_REPORT_NOT_FOUND' } })
     await expect(run(context, { connectionId: production, operation: 'internal_log', ticketId: '14', message: 'x', customerReportId: report.id })).resolves.toMatchObject({ error: { code: 'CLARIFICATION_REQUIRED' } })
   })
 
   it('sets the ticket origin from the report channel only when the connection maps an origin field', async () => {
     const { context } = remote()
-    const proposals: Array<{ request: IntegrationActionInput }> = []
-    const connections = await context.integrationConnections!.list()
-    context.integrationConnections = {
-      ...context.integrationConnections!,
+    const proposals: Array<{ request: ConnectorActionInput }> = []
+    const connections = await context.connectorConnections!.list()
+    context.connectorConnections = {
+      ...context.connectorConnections!,
       list: async () => connections.map((row) => row.id === production ? { ...row, ticketMapping: { ...row.ticketMapping!, originField: 'origin' } } : row),
       getCustomerReport: async () => report,
-      proposeWrite: async (request: IntegrationActionInput) => { proposals.push({ request }); return { id: 'proposal' } as never },
+      proposeWrite: async (request: ConnectorActionInput) => { proposals.push({ request }); return { id: 'proposal' } as never },
     }
     await run(context, { connectionId: production, operation: 'create', fields: { title: 'Mail outage', caller: 'Ana' }, customerReportId: report.id })
     await run(context, { connectionId: staging, operation: 'create', fields: { title: 'Mail outage' }, customerReportId: report.id })

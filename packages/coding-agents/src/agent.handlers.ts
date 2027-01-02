@@ -12,11 +12,13 @@ import type {
   AgentSendInput,
   AgentSessionStatus,
   RunbookContext,
+  ToolResult,
 } from '@bitsentry-ce/core/features/agent-runtime/types'
-import type { DesktopPluginRuntimeService } from '@bitsentry-ce/core/features/plugins'
+import type { DesktopConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors'
 import type { RunbookContextV1 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook.types'
 import type { RunbookAuthoringProposalPersistence } from '@bitsentry-ce/core/features/runbooks'
 import type { AgentQueuePersistence } from '@bitsentry-ce/core/features/agent-runtime'
+import type { ExternalMcpGatewayPort } from '@bitsentry-ce/core/features/mcp'
 import type {
   AgentRuntimeIncidentHistoryLoader,
   AgentRuntimeIncidentHistorySaver,
@@ -43,6 +45,7 @@ export interface AgentRuntimeSessionController {
   requestRunbookAuthoringRevision(input: { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }): Promise<RunbookAuthoringProposalDecisionResult>
   restoreRunbookAuthoringProposal(input: { sessionId?: string; incidentThreadId?: string; proposalId: string }): Promise<RunbookAuthoringProposalDecisionResult>
   decideRunbookRun(input: { approvalId: string; approved: boolean }): Promise<void>
+  decideMcpToolCall(approvalId: string, approved: boolean): Promise<ToolResult>
 }
 
 export interface AgentHandlerDependencies {
@@ -55,11 +58,12 @@ export interface AgentServiceDependencies {
   runbookGateway?: AgentRuntimeRunbookGateway
   runbookStore?: AgentRuntimeRunbookStore
   onRunbooksChanged?: () => void
-  pluginRuntime?: DesktopPluginRuntimeService
+  connectorRuntime?: DesktopConnectorRuntimeService
   authoringProposalStore?: RunbookAuthoringProposalPersistence
   loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader
   saveIncidentMessages?: AgentRuntimeIncidentHistorySaver
   queueStore?: AgentQueuePersistence
+  mcpGateway?: ExternalMcpGatewayPort
   windowGetter: () => AgentRuntimeWindow | null
 }
 
@@ -69,29 +73,31 @@ export type AgentRuntimeServiceClass = new (
   runbookGateway?: AgentRuntimeRunbookGateway,
   runbookStore?: AgentRuntimeRunbookStore,
   onRunbooksChanged?: () => void,
-  pluginRuntime?: DesktopPluginRuntimeService,
+  connectorRuntime?: DesktopConnectorRuntimeService,
   authoringProposalStore?: RunbookAuthoringProposalPersistence,
   loadIncidentMessages?: AgentRuntimeIncidentHistoryLoader,
   saveIncidentMessages?: AgentRuntimeIncidentHistorySaver,
   queueStore?: AgentQueuePersistence,
+  mcpGateway?: ExternalMcpGatewayPort,
 ) => AgentRuntimeSessionController
 
 export function createDesktopAgentService(
   dependencies: AgentServiceDependencies,
   services: { AgentRuntimeService: AgentRuntimeServiceClass },
 ): AgentRuntimeSessionController {
-  const { llmAdapter, runbookGateway, runbookStore, onRunbooksChanged, pluginRuntime, authoringProposalStore, loadIncidentMessages, saveIncidentMessages, queueStore, windowGetter } = dependencies
+  const { llmAdapter, runbookGateway, runbookStore, onRunbooksChanged, connectorRuntime, authoringProposalStore, loadIncidentMessages, saveIncidentMessages, queueStore, mcpGateway, windowGetter } = dependencies
   return new services.AgentRuntimeService(
     windowGetter,
     llmAdapter,
     runbookGateway,
     runbookStore,
     onRunbooksChanged,
-    pluginRuntime,
+    connectorRuntime,
     authoringProposalStore,
     loadIncidentMessages,
     saveIncidentMessages,
     queueStore,
+    mcpGateway,
   )
 }
 
@@ -109,6 +115,16 @@ export type DesktopAgentHandlers = {
   'agent:requestRunbookAuthoringRevision'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
   'agent:restoreRunbookAuthoringProposal'(payload: unknown): Promise<RunbookAuthoringProposalDecisionResult>
   'agent:decideRunbookRun'(payload: unknown): Promise<void>
+  'agent:decideMcpToolCall'(payload: unknown): Promise<ToolResult>
+}
+
+function nullWhenSessionMissing<T>(read: () => T): Promise<T | null> {
+  try {
+    return Promise.resolve(read())
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Session not found:')) return Promise.resolve(null)
+    throw error
+  }
 }
 
 export function createDesktopAgentHandlers(
@@ -177,34 +193,14 @@ export function createDesktopAgentHandlers(
       payload: unknown,
     ): Promise<AgentSessionStatus | null> => {
       const input = payload as { sessionId: string }
-      try {
-        return Promise.resolve(agentRuntime.getStatus(input.sessionId))
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message.startsWith('Session not found:')
-        ) {
-          return Promise.resolve(null)
-        }
-        throw error
-      }
+      return nullWhenSessionMissing(() => agentRuntime.getStatus(input.sessionId))
     },
 
     'agent:getSnapshot': (
       payload: unknown,
     ): Promise<AgentSnapshotReply | null> => {
       const input = payload as { sessionId: string }
-      try {
-        return Promise.resolve(agentRuntime.getSnapshot(input.sessionId))
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message.startsWith('Session not found:')
-        ) {
-          return Promise.resolve(null)
-        }
-        throw error
-      }
+      return nullWhenSessionMissing(() => agentRuntime.getSnapshot(input.sessionId))
     },
     'agent:listRunbookAuthoringProposals': (payload: unknown): Promise<RunbookAuthoringProposalReview[]> => agentRuntime.listRunbookAuthoringProposals(payload as { sessionId?: string; incidentThreadId?: string }),
     'agent:approveRunbookAuthoringProposal': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.approveRunbookAuthoringProposal(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string; approvedOperationIds?: string[] }),
@@ -212,8 +208,17 @@ export function createDesktopAgentHandlers(
     'agent:requestRunbookAuthoringRevision': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.requestRunbookAuthoringRevision(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string; requestedEdit: string }),
     'agent:restoreRunbookAuthoringProposal': (payload: unknown): Promise<RunbookAuthoringProposalDecisionResult> => agentRuntime.restoreRunbookAuthoringProposal(payload as { sessionId?: string; incidentThreadId?: string; proposalId: string }),
     'agent:decideRunbookRun': (payload: unknown): Promise<void> => agentRuntime.decideRunbookRun(payload as { approvalId: string; approved: boolean }),
+    'agent:decideMcpToolCall': (payload: unknown): Promise<ToolResult> => {
+      const input = mcpToolDecisionSchema.parse(payload)
+      return agentRuntime.decideMcpToolCall(input.approvalId, input.approved)
+    },
   }
 }
+
+const mcpToolDecisionSchema = z.object({
+  approvalId: z.string().min(1),
+  approved: z.boolean(),
+}).strict()
 
 const agentStartInputSchema = z.custom<AgentStartInput>(
   (value) =>

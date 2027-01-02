@@ -3,7 +3,7 @@ import {
   type CustomerReportIntake,
   type CustomerReportIntakeField,
   type CustomerReportIntakeStart,
-} from "../plugins/customer-report-intake";
+} from "../connectors/customer-report-intake";
 import type { ToolResult } from "./types";
 
 /** The host side of the tool: it reads the engineer's messages for the quote check and keeps the intake per conversation. */

@@ -233,6 +233,7 @@ describe('Help section', () => {
       'common.helpSection.gettingStarted',
       'common.helpSection.investigate',
       'common.helpSection.automate',
+      'common.helpSection.connect',
     ])
   })
 })

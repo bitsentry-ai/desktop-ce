@@ -21,18 +21,14 @@ import {
   readStoredStepDraft,
   writeStoredStepDraft,
 } from "./stepDraftStore";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
   RunbookActionRecord,
+  RunbookActionType,
   RunbookRecord,
 } from "../../services/contracts";
 import type { DraftReconcileMode } from "./useRunbookCatalogFlow";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
+import type { DesktopDragEndEvent, DesktopIpcInvoke } from "./types";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
@@ -42,13 +38,6 @@ type CaptureDesktopAnalyticsEvent = (
 type SortableSourceLike = {
   initialIndex: number;
   index: number;
-};
-
-type DesktopDragEndEvent = {
-  canceled?: boolean;
-  operation: {
-    source: unknown;
-  };
 };
 
 type UseRunbookActionEditorFlowOptions = {
@@ -62,7 +51,7 @@ type UseRunbookActionEditorFlowOptions = {
     draftMode?: DraftReconcileMode,
   ) => void;
   validErrorSourceIds: Set<string>;
-  validPluginActionIdsByPluginId: Map<string, Set<string>>;
+  validConnectorActionIdsByConnectorId: Map<string, Set<string>>;
   llmModelOptions?: LlmModelOption[];
   /** Tells the user a step did not save; the open step keeps their edits so they can try again. */
   onActionSaveFailed?: (error: unknown) => void;
@@ -194,7 +183,7 @@ export function useRunbookActionEditorFlow({
   captureDesktopAnalyticsEvent,
   replaceRunbook,
   validErrorSourceIds,
-  validPluginActionIdsByPluginId,
+  validConnectorActionIdsByConnectorId,
   llmModelOptions = [],
   onActionSaveFailed,
   onActionDeleteFailed,
@@ -330,17 +319,27 @@ export function useRunbookActionEditorFlow({
     });
   };
 
-  const handleAddActionAt = (insertAt: number) => {
+  const canStartStep = (): boolean => {
     // The reply to a running save replaces the steps, so a step opened now would lose its text.
-    if (activeEditingRunbook === null || savingActionId !== null) {
-      return;
-    }
+    if (activeEditingRunbook === null || savingActionId !== null) return false;
     if (expandedDraftDirty) {
       nudgeUnsavedDraft();
-      return;
+      return false;
     }
+    return true;
+  };
 
-    const newAction = createDraftAction();
+  /** Closes the open step so that a new one can start; false when the open step has to stay. */
+  const handleRequestAdd = (): boolean => {
+    if (!canStartStep()) return false;
+    if (expandedId !== null) collapse();
+    return true;
+  };
+
+  const handleAddActionAt = (insertAt: number, type: RunbookActionType) => {
+    if (activeEditingRunbook === null || !canStartStep()) return;
+
+    const newAction = createDraftAction(type);
     const nextEditing = {
       ...activeEditingRunbook,
       actions: [...activeEditingRunbook.actions.slice(0, insertAt), newAction, ...activeEditingRunbook.actions.slice(insertAt)],
@@ -379,7 +378,7 @@ export function useRunbookActionEditorFlow({
       !canPersistRunbookAction(
         action,
         validErrorSourceIds,
-        validPluginActionIdsByPluginId,
+        validConnectorActionIdsByConnectorId,
         llmModelOptions,
       )
     ) {
@@ -580,6 +579,7 @@ export function useRunbookActionEditorFlow({
     handleActionDragStart,
     handleActionCardClick,
     handleAddActionAt,
+    handleRequestAdd,
     handleDeleteAction,
     handleLogFilterSampleChange,
     handleSaveAction,

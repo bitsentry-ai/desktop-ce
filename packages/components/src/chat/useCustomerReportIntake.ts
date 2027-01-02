@@ -9,7 +9,7 @@ import {
   type CustomerReportIntakeAnswer,
   type CustomerReportIntakeField,
   type EditableIntakeField,
-} from "@bitsentry-ce/core/features/plugins";
+} from "@bitsentry-ce/core/features/connectors";
 import {
   browserTimeZone,
   CHANGE_SOMETHING,

@@ -1,5 +1,5 @@
 import { withoutLogins } from "@bitsentry-ce/core";
-import type { JsonObject } from '../../json.types'
+import { isRecord } from "@bitsentry-ce/core/shared/values";
 import type { RunbookActionRecord } from "../../services";
 
 /**
@@ -21,10 +21,6 @@ const typedDrafts = new Map<string, StoredStepDraft>();
 
 function storageKey(runbookId: string): string {
   return `${KEY_PREFIX}${runbookId}`;
-}
-
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isActionRecord(value: unknown): value is RunbookActionRecord {
@@ -97,7 +93,7 @@ export function applyStoredStepDraft<
     const actions = [...runbook.actions];
     // After a reload the typed login is gone, so the step shows its saved login again.
     const saved = runbook.actions[existing];
-    actions[existing] = { pluginAuth: saved.pluginId === draft.action.pluginId ? saved.pluginAuth : undefined, ...draft.action };
+    actions[existing] = { connectorAuth: saved.connectorId === draft.action.connectorId ? saved.connectorAuth : undefined, ...draft.action };
     return { ...runbook, actions };
   }
   if (!draft.isNew) return null;

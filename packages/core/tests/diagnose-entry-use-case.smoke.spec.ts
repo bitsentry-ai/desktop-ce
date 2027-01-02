@@ -11,12 +11,6 @@ import { DiagnosisRecord } from "../src/features/diagnosis-workflow/domain/entit
 import { DiagnosisState } from "../src/features/diagnosis-workflow/domain/value-objects/DiagnosisState";
 import { expect, it } from "vitest";
 
-const assert = (condition: boolean, message: string): void => {
-  if (!condition) {
-    throw new Error(message);
-  }
-};
-
 it("runs the diagnosis and verification smoke workflow", async () => {
   const diagnosisRecord = DiagnosisRecord.create(11);
 
@@ -65,10 +59,7 @@ it("runs the diagnosis and verification smoke workflow", async () => {
   );
   const result = await useCase.execute({ entryId: 11 });
 
-  assert(
-    result.newState === "llm_assessed",
-    "diagnose use-case should transition to llm_assessed",
-  );
+  expect(result.newState).toBe("llm_assessed");
 
   const verificationRecord = DiagnosisRecord.create(12);
   verificationRecord.transitionTo(DiagnosisState.llmAssessed(), {
@@ -99,19 +90,7 @@ it("runs the diagnosis and verification smoke workflow", async () => {
     failingEvidenceVerificationService,
   ).execute({ entryId: 12 });
 
-  assert(
-    verificationResult.newState === "failed",
-    "failed verification should transition directly to failed",
-  );
-  assert(
-    verificationRecord.currentState.value() === "failed",
-    "failed verification should not leave the record verified",
-  );
-  assert(
-    !verificationRecord.stateHistory.some(
-      (entry) => entry.toState === "verified",
-    ),
-    "failed verification should never append a verified transition",
-  );
   expect(verificationResult.newState).toBe("failed");
+  expect(verificationRecord.currentState.value()).toBe("failed");
+  expect(verificationRecord.stateHistory.map((entry) => entry.toState)).not.toContain("verified");
 });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const identifierSchema = z.string().trim().min(1).max(128);
-export const credentialKindSchema = z.enum(["plugin-auth", "http-auth", "ssh"]);
+export const credentialKindSchema = z.enum(["connector-auth", "http-auth", "ssh"]);
 
 // Dashboard-only transport. These schemas do not confer authorization.
 export const credentialBindingSchema = z.strictObject({
@@ -58,9 +58,9 @@ export const credentialExecutionPolicySchema = z.discriminatedUnion(
   "operation",
   [
     z.strictObject({
-      operation: z.literal("plugin"),
-      pluginId: identifierSchema,
-      pluginActionId: identifierSchema,
+      operation: z.literal("connector"),
+      connectorId: identifierSchema,
+      connectorActionId: identifierSchema,
       destinationUrls: z.array(destinationUrlSchema).min(1).max(16),
       allowPrivateNetwork: z.boolean(),
     }),
@@ -108,7 +108,7 @@ export const credentialRedemptionResponseSchema = z
   })
   .superRefine((value, ctx) => {
     const expectedOperation = {
-      "plugin-auth": "plugin",
+      "connector-auth": "connector",
       "http-auth": "http",
       ssh: "ssh",
     }[value.kind];
@@ -126,9 +126,6 @@ export const credentialRedemptionResponseSchema = z
 
 export type CredentialKind = z.infer<typeof credentialKindSchema>;
 export type CredentialBinding = z.infer<typeof credentialBindingSchema>;
-export type CredentialClaimIdentity = z.infer<
-  typeof credentialClaimIdentitySchema
->;
 export type CredentialGrantRequest = z.infer<
   typeof credentialGrantRequestSchema
 >;

@@ -33,5 +33,5 @@ export function useDesktopProviderConfigs() {
     retry: false,
     networkMode: "always",
   });
-  return { providers: query.data ?? {}, loaded: !query.isPending, error: query.error };
+  return { providers: query.data ?? {}, loaded: !query.isPending };
 }

@@ -17,6 +17,7 @@ import type {
   RunbookExecutionRecord,
   RunbookRecord,
 } from '@bitsentry-ce/core/features/runbooks/desktop-runbook-ce.types'
+import { isProcessAlive } from '../helpers/isProcessAlive'
 
 const tempDirs: string[] = []
 const activeServers: http.Server[] = []
@@ -51,15 +52,6 @@ function startHttpServer(
       resolve(`http://127.0.0.1:${String(address.port)}`)
     })
   })
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
 }
 
 describe('agent safety regressions', () => {

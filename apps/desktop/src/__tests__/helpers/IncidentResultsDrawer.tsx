@@ -2,7 +2,7 @@ import IncidentArtifactsDrawer from "@bitsentry-ce/components/investigation/Inci
 import { useIncidentArtifactsData } from "@bitsentry-ce/components/investigation/IncidentArtifactsPanel";
 import type { IncidentArtifactsMessage } from "@bitsentry-ce/components/investigation/IncidentArtifactsRail";
 
-/** The Desktop incident page's Artifacts drawer: runbook results and drafts only, with every filter on All. */
+/** The Desktop incident page's Artifacts drawer: runbook results and drafts only. */
 export function IncidentResultsDrawer({
   isOpen,
   onClose,
@@ -23,8 +23,6 @@ export function IncidentResultsDrawer({
   return (
     <IncidentArtifactsDrawer
       isOpen={isOpen}
-      filter="all"
-      onFilterChange={() => undefined}
       onClose={onClose}
       threadId={threadId}
       disabled={false}

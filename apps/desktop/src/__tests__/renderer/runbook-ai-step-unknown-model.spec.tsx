@@ -47,7 +47,7 @@ function Editor() {
     captureDesktopAnalyticsEvent: () => undefined,
     replaceRunbook: () => undefined,
     validErrorSourceIds: new Set(),
-    validPluginActionIdsByPluginId: new Map(),
+    validConnectorActionIdsByConnectorId: new Map(),
     llmModelOptions: modelOptions,
   });
 
@@ -78,10 +78,9 @@ function Editor() {
     errorSourcesLoading={false}
     errorSourceCount={0}
     validErrorSourceIds={new Set()}
-    pluginDescriptors={[]}
-    pluginOptions={[]}
-    pluginsLoading={false}
-    validPluginActionIdsByPluginId={new Map()}
+    connectorDescriptors={[]}
+    connectorsLoading={false}
+    validConnectorActionIdsByConnectorId={new Map()}
     llmProviderLabelsByKey={{}}
     llmModelOptions={modelOptions}
     selectableLlmProviderCount={2}
@@ -91,6 +90,7 @@ function Editor() {
     onActionDragEnd={() => undefined}
     onActionCardClick={flow.handleActionCardClick}
     onAddActionAt={flow.handleAddActionAt}
+    onRequestAddAction={flow.handleRequestAdd}
     onDeleteAction={() => undefined}
     onLogFilterSampleChange={flow.handleLogFilterSampleChange}
     onSaveAction={(actionId) => { void flow.handleSaveAction(actionId); }}

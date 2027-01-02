@@ -1,16 +1,8 @@
 import type { JsonInputObject, JsonObject } from "../../shared/json";
 import type { DesktopIpcResult } from './desktop-ipc-dispatcher'
+import type { OAuthCallbackPayload } from '../error-sources/desktop-oauth-callback'
 import { createAgentUsagePreloadBridge } from '../agent-usage/create-agent-usage-preload-bridge'
 const ELECTRON_TRPC_CHANNEL = 'electron-trpc'
-
-type OAuthCallbackPayload = {
-  url: string
-  code: string | null
-  state: string | null
-  valid: boolean
-  error?: string
-  receivedAt: string
-}
 
 type NativeDialogFilter = {
   name: string
@@ -292,6 +284,8 @@ function createAgentBridge(bridge: DesktopPreloadBridgePort) {
     decideRunbookRun: async (input: { approvalId: string; approved: boolean }): Promise<void> => {
       await bridge.invoke('agent:decideRunbookRun', input)
     },
+    decideMcpToolCall: async (input: { approvalId: string; approved: boolean }): Promise<{ output?: string; error?: string } | undefined> =>
+      bridge.invoke<{ output?: string; error?: string } | undefined>('agent:decideMcpToolCall', input),
     onEvent: (
       callback: (event:
         | {
@@ -407,6 +401,8 @@ export function createDesktopBitsentryApi({
         bridge.invoke<{ ok: true }>('incidents:saveThread', { thread }),
       appendThreadMessages: async (threadId: string, messages: unknown[]) =>
         bridge.invoke<{ ok: true }>('incidents:appendThreadMessages', { threadId, messages }),
+      onChanged: (callback: (change: { id: string; sessionId: string } & Partial<IncidentThreadMetadata>) => void): (() => void) =>
+        createSubscription(bridge, 'bitsentry:incidents:changed', callback),
     },
     updater: {
       getState: () => bridge.invoke<UpdaterState>('bitsentry:updater:getState'),

@@ -50,23 +50,11 @@ function formatResponseBody(body: string, contentType: string): string {
   return formatJsonBody(body)
 }
 
-function getContentType(response: Response): string {
-  return response.headers.get('content-type') ?? ''
-}
-
-function formatContentTypeLine(contentType: string): string {
-  if (contentType === '') {
-    return 'Content-Type: (unknown)'
-  }
-
-  return `Content-Type: ${contentType}`
-}
-
 function buildOutput(response: Response, body: string, truncated: boolean): string {
-  const contentType = getContentType(response)
+  const contentType = response.headers.get('content-type') ?? ''
   const lines = [
     `HTTP ${String(response.status)} ${response.statusText}`,
-    formatContentTypeLine(contentType),
+    `Content-Type: ${contentType === '' ? '(unknown)' : contentType}`,
     '',
     formatResponseBody(body, contentType),
   ]

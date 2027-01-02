@@ -4,12 +4,12 @@ import type {
   CustomerReportIntakeAnswerInput,
   CustomerReportIntakeDismissInput,
   CustomerReportIntakeResult,
-  IntegrationConnection,
-  IntegrationConnectionInput,
-  IntegrationOperation,
-  IntegrationResource,
+  ConnectorConnection,
+  ConnectorConnectionInput,
+  ConnectorOperation,
+  ConnectorResource,
   LinkedResourceInput,
-} from "@bitsentry-ce/core/features/plugins";
+} from "@bitsentry-ce/core/features/connectors";
 import type { AgentEventPayload, AgentSnapshotReply } from '../chat/types'
 import { subscribeToFullExecutions } from './subscribeToFullExecutions'
 import { getRunbookResultHistory } from '../runbook/executionEvents'
@@ -20,7 +20,7 @@ import type {
   AgentSessionStatus,
   AgentStartRequest,
   AuthSessionState,
-  AvailablePlugin,
+  AvailableConnector,
   BitsentryServicePorts,
   CreateErrorSourceInput,
   ErrorSourceRow,
@@ -31,9 +31,9 @@ import type {
   LLMProviderDto,
   LLMProviderListResponse,
   LogLevelThreshold,
-  PluginActionExecutionResult,
-  PluginDescriptor,
-  PluginInstallSummary,
+  ConnectorActionExecutionResult,
+  ConnectorDescriptor,
+  ConnectorInstallSummary,
   RunbookActionRecord,
   RunbookAuthoringProposalDecisionResult,
   RunbookAuthoringProposalReview,
@@ -49,6 +49,14 @@ import type {
 } from './contracts'
 import { LLM_PROVIDER_META } from './llm-provider-meta'
 import type { GeneralSettingsDto, SecurityPolicyDto } from '../types/api.types'
+import type { McpServerRecord, McpServerSummary, McpToolDescriptor } from '@bitsentry-ce/core/features/mcp'
+import type {
+  DesktopMcpImportJsonOutcome,
+  DesktopMcpProbeResult,
+  DesktopMcpRefreshToolsResult,
+  DiscoveredAgentMcpServer,
+} from '../settings/mcp-servers-client'
+import type { McpAccessState } from '../settings/mcp-access-client'
 
 export type DesktopIpcInvoke = <T = unknown>(channel: string, payload?: unknown) => Promise<T>
 
@@ -111,6 +119,7 @@ type DesktopLocalBridge = {
       proposalId: string
     }) => Promise<RunbookAuthoringProposalDecisionResult>
     decideRunbookRun: (input: { approvalId: string; approved: boolean }) => Promise<void>
+    decideMcpToolCall: (input: { approvalId: string; approved: boolean }) => Promise<{ output?: string; error?: string } | undefined>
     onEvent: (handler: (data: AgentEventPayload<AgentEvent>) => void) => () => void
   }
 }
@@ -268,17 +277,17 @@ export function createDesktopLocalBitsentryServices({
       },
     },
 
-    plugins: {
-      list: () => ipcInvoke<{ data: PluginDescriptor[] }>('plugins:list', {}).then((response) => response.data),
-      get: (pluginId: string) => ipcInvoke<PluginDescriptor | null>('plugins:get', { pluginId }),
-      listAvailable: () => ipcInvoke<{ indexUrl: string; data: AvailablePlugin[] }>('plugins:listAvailable', {}),
-      installFromIndex: (name: string) => ipcInvoke<PluginInstallSummary>('plugins:installFromIndex', { name }),
+    connectors: {
+      list: () => ipcInvoke<{ data: ConnectorDescriptor[] }>('connectors:list', {}).then((response) => response.data),
+      get: (connectorId: string) => ipcInvoke<ConnectorDescriptor | null>('connectors:get', { connectorId }),
+      listAvailable: () => ipcInvoke<{ indexUrl: string; data: AvailableConnector[] }>('connectors:listAvailable', {}),
+      installFromIndex: (name: string) => ipcInvoke<ConnectorInstallSummary>('connectors:installFromIndex', { name }),
       installFromArtifact: (artifactBase64: string) =>
-        ipcInvoke<PluginInstallSummary>('plugins:installFromArtifact', { artifactBase64 }),
-      listDamaged: () => ipcInvoke<{ damaged: { id: string; reason: string }[] }>('plugins:list', {}).then((response) => response.damaged),
-      removeDamaged: (pluginId: string) => voidIpc('plugins:removeDamaged', { pluginId }),
-      selectResource: (resource: IntegrationResource, selected: boolean) =>
-        voidIpc('plugins:selectResource', {
+        ipcInvoke<ConnectorInstallSummary>('connectors:installFromArtifact', { artifactBase64 }),
+      listDamaged: () => ipcInvoke<{ damaged: { id: string; reason: string }[] }>('connectors:list', {}).then((response) => response.damaged),
+      removeDamaged: (connectorId: string) => voidIpc('connectors:removeDamaged', { connectorId }),
+      selectResource: (resource: ConnectorResource, selected: boolean) =>
+        voidIpc('connectors:selectResource', {
           threadId: resource.threadId,
           connectionId: resource.connectionId,
           resourceType: resource.resourceType,
@@ -286,35 +295,60 @@ export function createDesktopLocalBitsentryServices({
           selected,
         }),
       refreshResource: (input: LinkedResourceInput) =>
-        voidIpc('plugins:refreshResource', {
+        voidIpc('connectors:refreshResource', {
           threadId: input.threadId,
           connectionId: input.connectionId,
           resourceType: input.resourceType,
           externalId: input.externalId,
         }),
-      listResources: (threadId: string) => ipcInvoke<IntegrationResource[]>('plugins:listResources', { threadId }),
-      renewOperation: (threadId: string, id: string) => voidIpc('plugins:renewOperation', { threadId, id }),
+      listResources: (threadId: string) => ipcInvoke<ConnectorResource[]>('connectors:listResources', { threadId }),
+      renewOperation: (threadId: string, id: string) => voidIpc('connectors:renewOperation', { threadId, id }),
       reconcileOperation: (threadId: string, id: string, applied: boolean, confirmed: boolean, externalId?: string) =>
-        voidIpc('plugins:reconcileOperation', { threadId, id, applied, confirmed, externalId }),
-      listOperations: (threadId: string) => ipcInvoke<IntegrationOperation[]>('plugins:listOperations', { threadId }),
+        voidIpc('connectors:reconcileOperation', { threadId, id, applied, confirmed, externalId }),
+      listOperations: (threadId: string) => ipcInvoke<ConnectorOperation[]>('connectors:listOperations', { threadId }),
       approveOperation: (threadId: string, id: string, closeRequested: boolean) =>
-        voidIpc('plugins:approveOperation', { threadId, id, closeRequested }),
-      cancelOperation: (threadId: string, id: string) => voidIpc('plugins:cancelOperation', { threadId, id }),
+        voidIpc('connectors:approveOperation', { threadId, id, closeRequested }),
+      cancelOperation: (threadId: string, id: string) => voidIpc('connectors:cancelOperation', { threadId, id }),
       getCustomerReportIntake: (threadId: string) =>
-        ipcInvoke<CustomerReportIntake | null>('plugins:getCustomerReportIntake', { threadId }),
+        ipcInvoke<CustomerReportIntake | null>('connectors:getCustomerReportIntake', { threadId }),
       answerCustomerReportIntake: (input: CustomerReportIntakeAnswerInput) =>
-        ipcInvoke<CustomerReportIntakeResult>('plugins:answerCustomerReportIntake', input),
+        ipcInvoke<CustomerReportIntakeResult>('connectors:answerCustomerReportIntake', input),
       dismissCustomerReportIntake: (input: CustomerReportIntakeDismissInput) =>
-        ipcInvoke<CustomerReportIntake>('plugins:dismissCustomerReportIntake', input),
-      listConnections: () => ipcInvoke<IntegrationConnection[]>('plugins:listConnections', {}),
-      saveConnection: (input: IntegrationConnectionInput) => voidIpc('plugins:saveConnection', input),
-      removeConnection: (id: string) => voidIpc('plugins:removeConnection', { id }),
-      getStoredAuth: (pluginId: string) => ipcInvoke<JsonObject>('plugins:getStoredAuth', { pluginId }),
-      updateStoredAuth: (pluginId: string, auth: JsonObject) =>
-        ipcInvoke<JsonObject>('plugins:updateStoredAuth', { pluginId, auth }),
-      clearStoredAuth: (pluginId: string) => voidIpc('plugins:clearStoredAuth', { pluginId }),
-      execute: (input: { pluginId: string; actionId: string; auth?: JsonObject; input?: JsonObject }) =>
-        ipcInvoke<PluginActionExecutionResult>('plugins:execute', input),
+        ipcInvoke<CustomerReportIntake>('connectors:dismissCustomerReportIntake', input),
+      listConnections: () => ipcInvoke<ConnectorConnection[]>('connectors:listConnections', {}),
+      saveConnection: (input: ConnectorConnectionInput) => voidIpc('connectors:saveConnection', input),
+      removeConnection: (id: string) => voidIpc('connectors:removeConnection', { id }),
+      getStoredAuth: (connectorId: string) => ipcInvoke<JsonObject>('connectors:getStoredAuth', { connectorId }),
+      updateStoredAuth: (connectorId: string, auth: JsonObject) =>
+        ipcInvoke<JsonObject>('connectors:updateStoredAuth', { connectorId, auth }),
+      clearStoredAuth: (connectorId: string) => voidIpc('connectors:clearStoredAuth', { connectorId }),
+      execute: (input: { connectorId: string; actionId: string; auth?: JsonObject; input?: JsonObject }) =>
+        ipcInvoke<ConnectorActionExecutionResult>('connectors:execute', input),
+    },
+
+    mcpServers: {
+      list: () => ipcInvoke<McpServerSummary[]>('mcpServers:list', {}),
+      get: (id) => ipcInvoke<McpServerRecord | null>('mcpServers:get', { id }),
+      create: (input) => ipcInvoke<McpServerRecord>('mcpServers:create', input),
+      update: ({ id }, data) => ipcInvoke<McpServerRecord>('mcpServers:update', { id, data }),
+      delete: (id) => ipcInvoke<{ deleted: boolean }>('mcpServers:delete', { id }),
+      toggleEnabled: (id, enabled) => ipcInvoke<McpServerRecord>('mcpServers:toggleEnabled', { id, enabled }),
+      probe: (id) => ipcInvoke<DesktopMcpProbeResult>('mcpServers:probe', { id }),
+      refreshTools: (id) => ipcInvoke<DesktopMcpRefreshToolsResult>('mcpServers:refreshTools', { id }),
+      listTools: (id) => ipcInvoke<McpToolDescriptor[]>('mcpServers:listTools', { id }),
+      importJson: (input) => ipcInvoke<DesktopMcpImportJsonOutcome>('mcpServers:importJson', input),
+      discoverAgentServers: () => ipcInvoke<DiscoveredAgentMcpServer[]>('mcpServers:discoverAgentServers', {}),
+      oauth: {
+        start: (id) => ipcInvoke<{ authorizationUrl: string; loopbackSupported: boolean }>('mcpServers:startOAuth', { id }),
+        complete: (id, callbackUrl) => ipcInvoke<{ signedInAt: string }>('mcpServers:completeOAuth', { id, callbackUrl }),
+        signOut: (id) => ipcInvoke<{ signedOut: boolean }>('mcpServers:signOutOAuth', { id }),
+      },
+    },
+    mcpAccess: {
+      get: () => ipcInvoke<McpAccessState>('mcpAccess:get', {}),
+      createKey: (name) => ipcInvoke<{ key: string }>('mcpAccess:createKey', { name }),
+      deleteKey: async (id) => { await ipcInvoke('mcpAccess:deleteKey', { id }) },
+      changePort: async () => { await ipcInvoke('mcpAccess:changePort', {}) },
     },
 
     llmProviders: {
@@ -436,6 +470,7 @@ export function createDesktopLocalBitsentryServices({
       requestRunbookAuthoringRevision: (input) => bridgeAgent().requestRunbookAuthoringRevision(input),
       restoreRunbookAuthoringProposal: (input) => bridgeAgent().restoreRunbookAuthoringProposal(input),
       decideRunbookRun: (input) => bridgeAgent().decideRunbookRun(input),
+      decideMcpToolCall: (input) => bridgeAgent().decideMcpToolCall(input),
       onEvent: (handler) => bridgeAgent().onEvent(handler),
     },
 

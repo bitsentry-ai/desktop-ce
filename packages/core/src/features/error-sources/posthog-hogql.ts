@@ -11,32 +11,11 @@ import { jsonValueSchema, type JsonInputObject, type JsonObject, type JsonValue 
  */
 
 import { z } from "zod";
+import { primitiveString, unknownRecord } from "./external-source-query-format";
 
 function nullToUndefined<T>(value: T | null | undefined): T | undefined {
   if (value == null) return undefined;
   return value;
-}
-
-function unknownRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-
-  return value as JsonObject;
-}
-
-function postHogCellToString(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.length > 0) return trimmed;
-    return null;
-  }
-
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return null;
 }
 
 /**
@@ -201,7 +180,7 @@ export function quoteHogQLUtcDateTime64(value: string): string {
 export function pickFirstString(...values: unknown[]): string | null {
   for (const value of values) {
     if (value == null) continue;
-    const normalized = postHogCellToString(value);
+    const normalized = primitiveString(value);
     if (normalized !== null) return normalized;
   }
   return null;
@@ -210,7 +189,7 @@ export function pickFirstString(...values: unknown[]): string | null {
 /** Convert a raw value into an ISO timestamp string, or null when invalid. */
 export function toIsoOrNull(value: unknown): string | null {
   if (value == null) return null;
-  const normalized = postHogCellToString(value);
+  const normalized = primitiveString(value);
   if (normalized === null) return null;
   const parsed = new Date(normalized);
   if (!Number.isFinite(parsed.getTime())) return null;
@@ -244,7 +223,7 @@ export function rowToObject(
  * input is unrecognised so events still flow through level-threshold filters.
  */
 export function mapPostHogLevelToCanonical(value: unknown): string {
-  const normalized = postHogCellToString(value)?.toLowerCase();
+  const normalized = primitiveString(value)?.toLowerCase();
   if (normalized === undefined) return "error";
   return POSTHOG_LEVELS.get(normalized) ?? "error";
 }
@@ -367,7 +346,7 @@ export function extractPostHogIssueFingerprint(issueId: string){
   };
 }
 
-function normalizeExceptionListEntries(
+export function normalizeExceptionListEntries(
   exceptionList: unknown,
 ): Array<JsonObject> {
   const materialize = (value: unknown): Array<JsonObject> => {
@@ -851,7 +830,8 @@ export function mergePostHogIssuesByRecency<Issue extends JsonInputObject>(
       .slice(0, consumed);
     const consumedCursor = consumedItems[consumed - 1]?.cursor;
     let fallbackCursor = startCursor;
-    if (consumed === 0 && result.lastRawCursor !== undefined) {
+    // Only when every row was invalid: valid rows that did not fit on this page must come back on the next one.
+    if (fetched === 0 && result.lastRawCursor !== undefined) {
       fallbackCursor = result.lastRawCursor;
     }
     const nextCursor = consumedCursor ?? fallbackCursor;

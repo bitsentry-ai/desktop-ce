@@ -236,6 +236,15 @@ describe("DbClient model delegates", () => {
     ).rejects.toThrow("rollback sync");
     expect(await db.globalVariable.findUnique({ where: { id: "t3" } })).toBeNull();
 
+    const rename = `UPDATE "GlobalVariable" SET "key" = ? WHERE "id" = ? RETURNING "id"`;
+    await expect(
+      db.$batchSync(() => {
+        void db.$queryRaw(rename, "renamed", "t2");
+        void db.$queryRaw(rename, "renamed", "t1");
+      }),
+    ).rejects.toThrow("UNIQUE");
+    expect(await db.globalVariable.findUnique({ where: { id: "t2" } })).toMatchObject({ key: "tx2" });
+
     let releaseOuter!: () => void;
     const outerGate = new Promise<void>((resolve) => {
       releaseOuter = resolve;
@@ -255,14 +264,18 @@ describe("DbClient model delegates", () => {
     ]).then(() => {
       batchFinishedBeforeOuter = true;
     });
+    const concurrentWrite = db.globalVariable.create({ data: { id: "surviving-write", key: "write-k", value: "ok", secure: false } });
+    const concurrentReturning = db.$queryRaw(rename, "surviving-key", "t2");
     await Promise.resolve();
     expect(batchFinishedBeforeOuter).toBe(false);
     releaseOuter();
     await expect(outerTx).rejects.toThrow("outer failed");
-    await concurrentBatch;
+    await Promise.all([concurrentBatch, concurrentWrite, concurrentReturning]);
+    expect(await db.globalVariable.findUnique({ where: { id: "t2" } })).toMatchObject({ key: "surviving-key" });
     expect(await db.globalVariable.findUnique({ where: { id: "outer-tx" } })).toBeNull();
     expect(await db.globalVariable.findUnique({ where: { id: "surviving-batch" } }))
       .toMatchObject({ id: "surviving-batch", value: "ok" });
+    expect(await db.globalVariable.findUnique({ where: { id: "surviving-write" } })).toMatchObject({ value: "ok" });
   });
 
   it("rejects non-SQLite object or array values on write instead of coercing to NULL", async () => {

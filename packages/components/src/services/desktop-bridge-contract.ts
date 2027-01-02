@@ -1,5 +1,5 @@
 import type { JsonInputObject, JsonObject } from '../json.types'
-import { desktopUpdaterStatusSchema, type DesktopCliProbeResult, type DesktopLocalLlmSettings } from "./desktop-api";
+import type { DesktopCliProbeResult, DesktopLocalLlmSettings, DesktopNativeDialogFilter, DesktopUpdaterStatus } from "./desktop-api";
 import { z } from "zod";
 import type { AgentAccountsApi, AgentUsageApi } from "@bitsentry-ce/core/features/agent-usage";
 
@@ -11,13 +11,6 @@ export interface DesktopOAuthCallbackPayload {
   error?: string;
   receivedAt: string;
 }
-
-export interface DesktopNativeDialogFilter {
-  name: string;
-  extensions: string[];
-}
-export type DesktopUpdaterStatus =
-  z.infer<typeof desktopUpdaterStatusSchema>;
 
 export interface DesktopUpdaterStateBase {
   status: DesktopUpdaterStatus;
@@ -135,7 +128,7 @@ export interface DesktopRunbookTriggerContext {
 export interface DesktopRunbookExecutionStep {
   actionId: string;
   order: number;
-  type: "shell" | "llm" | "http" | "plugin" | "external_source";
+  type: "shell" | "llm" | "http" | "connector" | "external_source";
   title: string;
   status: "pending" | "running" | "completed" | "failed" | "cancelled";
   startedAt?: string;
@@ -351,6 +344,7 @@ export interface DesktopBitsentryBridge<
       proposalId: string;
     }) => Promise<import("./contracts").RunbookAuthoringProposalDecisionResult>;
     decideRunbookRun: (input: { approvalId: string; approved: boolean }) => Promise<void>;
+    decideMcpToolCall: (input: { approvalId: string; approved: boolean }) => Promise<{ output?: string; error?: string } | undefined>;
     onEvent: (
       callback: (
         event: DesktopAgentEventEnvelope<TAgentEvent, TAgentSnapshot>,
@@ -390,6 +384,8 @@ export interface DesktopBitsentryBridge<
         & { archivedAt?: string | null; sessionId?: string | null },
     ) => Promise<{ ok: true }>;
     appendThreadMessages: (threadId: string, messages: unknown[]) => Promise<{ ok: true }>;
+    /** An outside MCP client started an incident, which has a title, or continued one. */
+    onChanged: (callback: (change: { id: string; sessionId: string } & Partial<DesktopIncidentListItem>) => void) => () => void;
   };
   updater: {
     getState: () => Promise<TUpdaterState>;

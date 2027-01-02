@@ -25,5 +25,3 @@ export const bitsentryApi = configureDesktopPreloadRuntime({
   bridge,
   managedLlm: false,
 })
-
-export type BitsentryAPI = typeof bitsentryApi

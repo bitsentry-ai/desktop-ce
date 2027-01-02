@@ -9,6 +9,7 @@ import type { ComposerRemediationFlow } from "@bitsentry-ce/components/chat/Reme
 import type { ComposerCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
 import { resolveCitationRange } from "@bitsentry-ce/components/chat/citationDom";
 import type { AssistantCitation } from "@bitsentry-ce/core/features/chat/citations";
+import { createComposerProps } from "../helpers/createComposerProps";
 import { spyOnTranslation } from "../helpers/spyOnTranslation";
 
 spyOnTranslation((key) => key);
@@ -47,11 +48,8 @@ function setup(mode: Mode) {
   };
   const composer = (current: Mode) => <QueryClientProvider client={new QueryClient()}>
     <Composer
-      prompt="Check the host" onPromptChange={vi.fn()} onSend={submitBy("send")} onCancel={vi.fn()} isProcessing={false} isBlocked={false} isArchived={false}
-      composerImages={[]} onRemoveImage={vi.fn()} onPickImages={vi.fn()} onPickFiles={vi.fn()} onImageFilesSelected={vi.fn()} onPaste={vi.fn()}
-      textareaRef={textareaRef} imageInputRef={React.createRef<HTMLInputElement>()} fileInputRef={React.createRef<HTMLInputElement>()}
-      selectedProviderKey={null} selectedModelId="" onSelectProvider={vi.fn()} onSelectModel={vi.fn()} configuredProviderKeys={[]} providerConfigs={{}}
-      selectedModelCapability={undefined} thinkingEnabled={false} onThinkingToggle={vi.fn()}
+      {...createComposerProps()}
+      prompt="Check the host" onSend={submitBy("send")} textareaRef={textareaRef}
       citations={[citation]} onRemoveCitation={vi.fn()} onCitationCommentChange={(_index, next) => { comment = next; }}
       citationCommentEditor={() => ({ open: true, onOpenChange: vi.fn(), onCancel: vi.fn(), sourceAnchor: { source, range, viewport: document.body } })}
       customerReportIntake={current === "question" ? question : undefined}

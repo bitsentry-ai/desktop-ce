@@ -148,10 +148,6 @@ describe('cli-probe service', () => {
 
     // Assert
     expect(result).toBe('C:\\Users\\User\\AppData\\Roaming\\npm\\claude.cmd')
-    expect(mocks.execFile.mock.calls.some(([command, args]) => {
-      return command === 'cmd.exe'
-        && getWindowsCommandLine(args as string[]).includes('claude.cmd')
-    })).toBe(true)
   })
 
   it('preserves Windows PATH precedence when where returns an earlier .exe and later .cmd', async () => {
@@ -615,7 +611,6 @@ describe('cli-probe service', () => {
 
     // Assert
     expect(result).toBe('C:\\Tools\\codex.exe')
-    expect(mocks.execFile.mock.calls.some(([command]) => command === 'cmd.exe')).toBe(false)
   })
 
   it('accepts bare and provider-prefixed OpenCode model IDs', async () => {

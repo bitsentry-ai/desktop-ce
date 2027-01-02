@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ComponentType } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { loadNamespaces } from '@bitsentry-ce/i18n'
+import { BELOW_PAGE_HEADER_PX } from '../layout/TopBar'
 import { Toaster } from '../ui/toaster'
 import { Toaster as Sonner } from '../ui/sonner'
 import { TooltipProvider } from '../ui/tooltip'
@@ -18,17 +19,22 @@ const RunbookResultsPage = lazy(() =>
 const UsagePage = lazy(() =>
   Promise.all([import('../usage/UsagePage'), loadNamespaces(['usage'])]).then(([page]) => page),
 )
-const DesktopIntegrationsPage = lazy(() =>
-  Promise.all([import('./DesktopIntegrationsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
+const DesktopConnectorsPage = lazy(() =>
+  Promise.all([import('./DesktopConnectorsPage'), loadNamespaces(['settings'])]).then(([page]) => page),
 )
 const TourIncidentsPreview = lazy(() => import('../tutorial/previews/TourIncidentsPreview'))
-const TourRunbooksPreview = lazy(() => import('../tutorial/previews/TourRunbooksPreview'))
+const TourRunbooksPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourRunbooksPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
 const TourResultsPreview = lazy(() =>
   Promise.all([import('../tutorial/previews/TourResultsPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
 )
-const TourSettingsPreview = lazy(() => import('../tutorial/previews/TourSettingsPreview'))
-const TourRunbookCreationPreview = lazy(() => import('../tutorial/previews/TourRunbookCreationPreview'))
-const TourDataSourcesPreview = lazy(() => import('../tutorial/previews/TourDataSourcesPreview'))
+const TourRunbookCreationPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourRunbookCreationPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
+const TourDataSourcesPreview = lazy(() =>
+  Promise.all([import('../tutorial/previews/TourDataSourcesPreview'), loadNamespaces(['runbooks'])]).then(([page]) => page),
+)
 
 type DesktopAppShellProps = {
   AppSettingsPage: ComponentType
@@ -49,8 +55,9 @@ export function DesktopAppShell({
         />
         <OfflineIndicator getDesktopConnectionStatus={getDesktopConnectionStatus} />
         <UpdateBanner />
-        <Toaster />
-        <Sonner />
+        {/* Below the page header, so a toast never covers Send or a button in the header. */}
+        <Toaster viewportStyle={{ top: BELOW_PAGE_HEADER_PX, bottom: 'auto' }} />
+        <Sonner position="top-right" offset={{ top: BELOW_PAGE_HEADER_PX }} />
         <Suspense fallback={null}>
           <Routes>
             <Route path="/app-settings" element={<AppSettingsPage />} />
@@ -58,7 +65,7 @@ export function DesktopAppShell({
             <Route path="/runbooks" element={<RunbookPage />} />
             <Route path="/results" element={<RunbookResultsPage />} />
             <Route path="/usage" element={<UsagePage />} />
-            <Route path="/integrations" element={<DesktopIntegrationsPage />} />
+            <Route path="/connectors" element={<DesktopConnectorsPage />} />
 
             <Route path="/tour/incidents" element={<TourIncidentsPreview />} />
             <Route path="/tour/runbooks" element={<TourRunbooksPreview />} />
@@ -66,7 +73,6 @@ export function DesktopAppShell({
 
             {includeExtendedTourRoutes && (
               <>
-                <Route path="/tour/settings" element={<TourSettingsPreview />} />
                 <Route
                   path="/tour/runbook-creation"
                   element={<TourRunbookCreationPreview />}

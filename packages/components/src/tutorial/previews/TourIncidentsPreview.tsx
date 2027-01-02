@@ -5,15 +5,18 @@ import {
   FileText,
   History,
   Layers,
-  ShieldAlert,
+  MessageSquare,
+  Plus,
   SquarePen,
   X,
 } from "lucide-react";
 import { MarkdownContent } from "../../markdown";
 import { cn } from "../../lib/utils";
+import { AccessSelector } from "../../chat/AccessSelector";
 import { OverlayDrawer } from "../../ui/overlay-drawer";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import { TourPreviewShell } from "./TourPreviewShell";
+import { getModelDisplayName } from "@bitsentry-ce/core/features/llm/modelCatalog";
+import { PageShell } from "../../investigation/incidents/IncidentChrome";
 
 const DEMO_TITLE = "Suspicious outbound traffic on port 443";
 const DEMO_USER_MSG = "Investigate the spike in outbound HTTPS traffic from host db-prod-03.";
@@ -75,7 +78,7 @@ export default function TourIncidentsPreview() {
   const selected = DEMO_ARTIFACTS.find((item) => item.key === selectedArtifact);
 
   return (
-    <TourPreviewShell>
+    <PageShell>
       <div className="flex flex-1 flex-col overflow-hidden">
         <div
           className="bs-page-header flex min-h-[3.25rem] shrink-0 items-center gap-2 border-b border-border px-4 py-2"
@@ -100,6 +103,7 @@ export default function TourIncidentsPreview() {
           </button>
           <button
             data-tour="incidents-history-btn"
+            aria-label={t("common.incidents.incidentHistory")}
             className="flex size-7 items-center justify-center rounded-md border border-border hover:bg-muted transition-colors"
           >
             <History size={13} />
@@ -109,7 +113,7 @@ export default function TourIncidentsPreview() {
             className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted transition-colors"
           >
             <SquarePen size={12} />
-            {t("common.actions.new")}
+            {t("common.incidents.newIncident")}
           </button>
         </div>
 
@@ -126,7 +130,7 @@ export default function TourIncidentsPreview() {
                   <div
                     className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30"
                   >
-                    <ShieldAlert size={13} className="text-muted-foreground" />
+                    <MessageSquare size={13} className="text-muted-foreground" />
                   </div>
                   <div
                     className="min-w-0 max-w-[85%] rounded-2xl rounded-tl-sm border border-border bg-card px-4 py-3 text-sm"
@@ -151,15 +155,21 @@ export default function TourIncidentsPreview() {
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 sm:px-3 sm:pb-3">
-                  <div data-tour="incidents-model-picker" className="relative shrink-0">
-                    <button
-                      className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent sm:px-3"
-                    >
-                      {t("common.tourIncidentsPreview.groqGptOss120b")}
-                      <svg width="10" height="10" viewBox="0 0 10 10" className="opacity-50">
-                        <path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                      </svg>
-                    </button>
+                  <div className="flex min-w-0 flex-1 items-center gap-1">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground">
+                      <Plus size={16} aria-hidden={true} />
+                    </span>
+                    <div data-tour="incidents-model-picker" className="relative shrink-0">
+                      <button
+                        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent sm:px-3"
+                      >
+                        {getModelDisplayName("codex", "gpt-5.2-codex")}
+                        <svg width="10" height="10" viewBox="0 0 10 10" className="opacity-50">
+                          <path d="M2 4l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                        </svg>
+                      </button>
+                    </div>
+                    <AccessSelector value="auto-accept-edits" onChange={() => undefined} />
                   </div>
                   <div data-tour="incidents-send-btn" className="flex shrink-0 items-center gap-2">
                     <button
@@ -261,6 +271,6 @@ export default function TourIncidentsPreview() {
           </OverlayDrawer>
         </div>
       </div>
-    </TourPreviewShell>
+    </PageShell>
   );
 }

@@ -5,7 +5,7 @@ export const PAGE_TITLE_CLASS =
 type PageWidth = "column" | "wide" | "chat";
 
 const PAGE_WIDTH_CLASS: Record<PageWidth, string> = {
-  column: "mx-auto w-full max-w-5xl px-4 sm:px-8",
+  column: "mx-auto w-full max-w-[834px] px-4 sm:px-8",
   wide: "w-full px-4 sm:px-8",
   chat: "mx-auto w-full max-w-[864px] px-4 sm:px-8",
 };

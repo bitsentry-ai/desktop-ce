@@ -19,14 +19,6 @@ interface NotarizeContext {
   };
 }
 
-const loadNotarize = async (): Promise<
-  typeof import('@electron/notarize', { with: { 'resolution-mode': 'import' } })
-> => {
-  // `@electron/notarize` is ESM-only. This keeps the afterSign hook compatible
-  // with our CommonJS-compiled runtime.
-  return import('@electron/notarize');
-};
-
 export default async function notarize(context: NotarizeContext): Promise<void> {
   const { electronPlatformName, appOutDir } = context;
 
@@ -58,7 +50,9 @@ export default async function notarize(context: NotarizeContext): Promise<void> 
 
   console.log(`  • Notarizing ${appPath} ...`);
 
-  const { notarize: runNotarization } = await loadNotarize();
+  // `@electron/notarize` is ESM-only. This keeps the afterSign hook compatible
+  // with our CommonJS-compiled runtime.
+  const { notarize: runNotarization } = await import('@electron/notarize');
 
   await runNotarization({
     appPath,

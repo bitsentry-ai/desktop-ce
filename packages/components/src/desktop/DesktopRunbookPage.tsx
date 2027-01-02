@@ -4,9 +4,11 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useToast } from "../hooks/use-toast";
+import { RunbookImportDialog } from "../runbook/RunbookImportDialog";
 import type { SortableItemComponent } from "./runbook/RunbookActionList";
 import { RunbookEditorScreen } from "./runbook/RunbookEditorScreen";
-import { RunbookLibraryScreen } from "./runbook/RunbookLibraryScreen";
+import { RunbookLibraryView } from "./runbook/RunbookLibraryView";
+import type { DesktopDragEndEvent, DesktopIpcInvoke } from "./runbook/types";
 import { useRunbookDeleteFlow } from "./runbook/useRunbookDeleteFlow";
 import { useRunbookActionEditorFlow } from "./runbook/useRunbookActionEditorFlow";
 import { useRunbookCatalogFlow } from "./runbook/useRunbookCatalogFlow";
@@ -19,18 +21,12 @@ import { useRunbookResourceData } from "./runbook/useRunbookResourceData";
 import {
   summarizeRunbookForTelemetry,
 } from "./runbook/runbookRecordHelpers";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import { useGlobalVariables } from "../services/hooks";
 import {
   type DesktopBitsentryApi,
   getDesktopApi,
 } from "../services/desktop-api";
 import { useTranslation } from "@bitsentry-ce/i18n";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
@@ -40,13 +36,6 @@ type CaptureDesktopAnalyticsEvent = (
 type SortableSourceLike = {
   initialIndex: number;
   index: number;
-};
-
-type DesktopDragEndEvent = {
-  canceled?: boolean;
-  operation: {
-    source: unknown;
-  };
 };
 
 type DesktopDragDropRuntime = {
@@ -106,10 +95,9 @@ export default function DesktopRunbookPage({
     errorSourcesLoading,
     errorSourceCount,
     validErrorSourceIds,
-    pluginDescriptors,
-    pluginOptions,
-    pluginsLoading,
-    validPluginActionIdsByPluginId,
+    connectorDescriptors,
+    connectorsLoading,
+    validConnectorActionIdsByConnectorId,
     llmProviderLabelsByKey,
     llmModelOptions,
     selectableLlmProviderCount,
@@ -152,6 +140,7 @@ export default function DesktopRunbookPage({
     handleActionDragStart,
     handleActionCardClick,
     handleAddActionAt,
+    handleRequestAdd,
     handleDeleteAction,
     handleLogFilterSampleChange,
     handleSaveAction,
@@ -170,7 +159,7 @@ export default function DesktopRunbookPage({
     captureDesktopAnalyticsEvent,
     replaceRunbook,
     validErrorSourceIds,
-    validPluginActionIdsByPluginId,
+    validConnectorActionIdsByConnectorId,
     llmModelOptions,
     onActionSaveFailed: (error) => {
       toast({
@@ -278,45 +267,35 @@ export default function DesktopRunbookPage({
 
   if (actionEditingRunbook === null) {
     return (
-      <RunbookLibraryScreen
-        libraryProps={{
-          loading,
-          loadError,
-          onRetryLoad() {
-            void retryLoad();
-          },
-          runbooks,
-          onOpenImportDialog() {
-            void handleOpenImportDialog();
-          },
-          onCreateRunbook() {
-            void handleNew();
-          },
-          onOpenRunbook: openRunbook,
-          onExportRunbooks(runbookId) {
-            void handleExportRunbooks(runbookId);
-          },
-          onOpenRunbookResults: openRunbookResults,
-          t,
-        }}
-        importDialogProps={{
-          open: importDialogOpen,
-          artifact: importArtifact,
-          conflictPolicy: importConflictPolicy,
-          includeGlobals: includeGlobalsOnImport,
-          previewSummary: importPreviewSummary,
-          resultSummary: importResultSummary,
-          previewLoading: importPreviewLoading,
-          importLoading: importSubmitting,
-          errorMessage: importErrorMessage,
-          onConflictPolicyChange: setImportConflictPolicy,
-          onIncludeGlobalsChange: setIncludeGlobalsOnImport,
-          onImport() {
-            void handleConfirmImport();
-          },
-          onClose: handleCloseImportDialog,
-        }}
-      />
+      <>
+        <RunbookLibraryView
+          loading={loading}
+          loadError={loadError}
+          onRetryLoad={() => { void retryLoad(); }}
+          runbooks={runbooks}
+          onOpenImportDialog={() => { void handleOpenImportDialog(); }}
+          onCreateRunbook={() => { void handleNew(); }}
+          onOpenRunbook={openRunbook}
+          onExportRunbooks={(runbookId) => { void handleExportRunbooks(runbookId); }}
+          onOpenRunbookResults={openRunbookResults}
+          t={t}
+        />
+        <RunbookImportDialog
+          open={importDialogOpen}
+          artifact={importArtifact}
+          conflictPolicy={importConflictPolicy}
+          includeGlobals={includeGlobalsOnImport}
+          previewSummary={importPreviewSummary}
+          resultSummary={importResultSummary}
+          previewLoading={importPreviewLoading}
+          importLoading={importSubmitting}
+          errorMessage={importErrorMessage}
+          onConflictPolicyChange={setImportConflictPolicy}
+          onIncludeGlobalsChange={setIncludeGlobalsOnImport}
+          onImport={() => { void handleConfirmImport(); }}
+          onClose={handleCloseImportDialog}
+        />
+      </>
     );
   }
 
@@ -362,10 +341,9 @@ export default function DesktopRunbookPage({
         errorSourcesLoading,
         errorSourceCount,
         validErrorSourceIds,
-        pluginDescriptors,
-        pluginOptions,
-        pluginsLoading,
-        validPluginActionIdsByPluginId,
+        connectorDescriptors,
+        connectorsLoading,
+        validConnectorActionIdsByConnectorId,
         llmProviderLabelsByKey,
         llmModelOptions,
         selectableLlmProviderCount,
@@ -377,6 +355,7 @@ export default function DesktopRunbookPage({
         },
         onActionCardClick: handleActionCardClick,
         onAddActionAt: handleAddActionAt,
+        onRequestAddAction: handleRequestAdd,
         onDeleteAction(actionId) {
           void handleDeleteAction(actionId);
         },

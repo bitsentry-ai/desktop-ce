@@ -6,35 +6,104 @@
 // source to a real file on disk at session start and hands CLIs that path.
 import { RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS } from '@bitsentry-ce/core/features/agent-runtime'
 
+const DEFAULT_TOOL_CALL_TIMEOUT_MS = Math.max(65_000, RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS + 5_000)
+
 export const HOST_MCP_SHIM_FILE_NAME = 'bitsentry-host-mcp-shim.cjs'
 
 export const HOST_MCP_SHIM_SOURCE = `#!/usr/bin/env node
-
-const readline = require('node:readline')
 
 const url = process.env.BITSENTRY_MCP_URL
 const token = process.env.BITSENTRY_MCP_TOKEN
 const contextId = process.env.BITSENTRY_MCP_CONTEXT_ID
 const protocolVersion = '2026-07-28'
 const legacyProtocolVersion = '2025-11-25'
+const BASE64_SENTINEL_PREFIX = '=?base64?'
+const BASE64_SENTINEL_SUFFIX = '?='
+
 function timeoutFromEnv(name, fallback) {
   const value = Number(process.env[name])
   return Number.isFinite(value) && value > 0 ? value : fallback
 }
+
 const shortRequestTimeoutMs = timeoutFromEnv('BITSENTRY_MCP_SHORT_TIMEOUT_MS', 10_000)
-const toolCallTimeoutMs = timeoutFromEnv('BITSENTRY_MCP_TOOL_TIMEOUT_MS', ${RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS + 5_000})
+const toolCallTimeoutMs = timeoutFromEnv('BITSENTRY_MCP_TOOL_TIMEOUT_MS', ${String(DEFAULT_TOOL_CALL_TIMEOUT_MS)})
 const clientInfo = { name: 'bitsentry-host-mcp-legacy-shim', version: '1.0.0' }
 const clientCapabilities = {}
+
+const inFlightRequests = new Map()
+const requestCancelled = Symbol('request cancelled')
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function parseResponse(response, body) {
-  const messages = response.headers.get('content-type')?.includes('text/event-stream')
-    ? body.split('\\n').filter((entry) => entry.startsWith('data:')).map((entry) => entry.slice('data:'.length).trim())
-    : [body]
-  return messages.filter((message) => message.length > 0).map((message) => JSON.parse(message))
+function hasNonAsciiOrControl(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code > 0x7e) return true
+  }
+  return false
+}
+
+function routingHeaderValue(value) {
+  if (
+    value.startsWith(BASE64_SENTINEL_PREFIX) ||
+    value !== value.trim() ||
+    hasNonAsciiOrControl(value)
+  ) {
+    return \`\${BASE64_SENTINEL_PREFIX}\${Buffer.from(value, 'utf8').toString('base64')}\${BASE64_SENTINEL_SUFFIX}\`
+  }
+  return value
+}
+
+async function* readLines(stream) {
+  const decoder = new TextDecoder('utf-8')
+  let buffered = ''
+  for await (const chunk of stream) {
+    buffered += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true })
+    let start = 0
+    let newlineIndex = buffered.indexOf('\\n', start)
+    while (newlineIndex !== -1) {
+      const end = newlineIndex > start && buffered.charCodeAt(newlineIndex - 1) === 13 ? newlineIndex - 1 : newlineIndex
+      yield buffered.slice(start, end)
+      start = newlineIndex + 1
+      newlineIndex = buffered.indexOf('\\n', start)
+    }
+    if (start > 0) buffered = buffered.slice(start)
+  }
+  buffered += decoder.decode()
+  if (buffered.length > 0) {
+    yield buffered.endsWith('\\r') ? buffered.slice(0, -1) : buffered
+  }
+}
+
+async function* readSseMessages(stream) {
+  let isMessage = true
+  let data = []
+  const finish = () => {
+    const text = isMessage ? data.join('\\n').trim() : ''
+    isMessage = true
+    data = []
+    return text === '' ? [] : [JSON.parse(text)]
+  }
+  for await (const line of readLines(stream)) {
+    if (line === '') yield* finish()
+    const [, field, value] = /^(event|data)(?:: ?(.*))?$/.exec(line) ?? []
+    if (field === 'event') isMessage = value === 'message'
+    else if (field === 'data') data.push(value ?? '')
+  }
+  yield* finish()
+}
+
+async function* readReplies(response) {
+  if (response.status === 202 || response.status === 204) {
+    await response.body?.cancel().catch(() => {})
+  } else if (response.headers.get('content-type')?.includes('text/event-stream')) {
+    if (response.body !== null) yield* readSseMessages(response.body)
+  } else {
+    const body = await response.text()
+    if (body.length > 0) yield JSON.parse(body)
+  }
 }
 
 function modernEnvelope(legacyMeta) {
@@ -69,15 +138,11 @@ function modernRequest(message) {
     'mcp-protocol-version': protocolVersion,
     'mcp-method': message.method,
   }
-  if (typeof params.name === 'string') headers['mcp-name'] = params.name
+  if (typeof params.name === 'string') headers['mcp-name'] = routingHeaderValue(params.name)
   return {
     headers,
     body: JSON.stringify({ ...message, params }),
   }
-}
-
-function requestTimeoutFor(message) {
-  return message.method === 'tools/call' ? toolCallTimeoutMs : shortRequestTimeoutMs
 }
 
 function requestLabel(message) {
@@ -85,119 +150,63 @@ function requestLabel(message) {
   return typeof message.params?.name === 'string' ? \`tools/call \${message.params.name}\` : 'tools/call'
 }
 
-function failedResponseError(response, body) {
-  return new Error(\`Host MCP request failed with status \${response.status}: \${body || response.statusText}\`)
-}
-
-async function sendModernRequest(message) {
-  const translated = modernRequest(message)
+async function* exchange(message) {
+  const isListen = message.method === 'subscriptions/listen'
+  const timeoutMs = message.method === 'tools/call' ? toolCallTimeoutMs : shortRequestTimeoutMs
   const abortController = new AbortController()
-  const timeoutMs = requestTimeoutFor(message)
+  const { signal } = abortController
+  const entry = { isListen, cancel: () => abortController.abort(requestCancelled) }
+  if (message.id !== undefined) inFlightRequests.set(message.id, entry)
   const timeout = setTimeout(() => abortController.abort(), timeoutMs)
+  let answered = false
   try {
-    const response = await fetch(url, { method: 'POST', ...translated, signal: abortController.signal })
-    const body = await response.text()
-    if (!response.ok) throw failedResponseError(response, body)
-    return parseResponse(response, body)
+    const response = await fetch(url, { method: 'POST', ...modernRequest(message), signal })
+    if (isListen) clearTimeout(timeout)
+    if (!response.ok) {
+      throw new Error(\`Host MCP request failed with status \${response.status}: \${await response.text() || response.statusText}\`)
+    }
+    for await (const reply of readReplies(response)) {
+      if (signal.aborted) break
+      if (reply?.id === message.id) answered = true
+      yield reply
+    }
+    signal.throwIfAborted()
+    if (isListen && !answered) throw new Error('Host MCP subscriptions/listen stream ended without a result')
   } catch (error) {
-    if (abortController.signal.aborted) {
+    if (signal.reason === requestCancelled) return
+    if (signal.aborted && !answered) {
       throw new Error(\`Host MCP \${requestLabel(message)} exceeded its \${timeoutMs}ms budget and was aborted\`)
     }
-    throw error
+    if (!signal.aborted) throw error
   } finally {
     clearTimeout(timeout)
+    if (inFlightRequests.get(message.id) === entry) inFlightRequests.delete(message.id)
   }
-}
-
-const openListens = new Map()
-const listenCancelled = Symbol('listen cancelled')
-
-async function forwardEventStream(response, writeMessage) {
-  const decoder = new TextDecoder()
-  let buffered = ''
-  const forwardLines = async () => {
-    let newline = buffered.indexOf('\\n')
-    while (newline !== -1) {
-      const line = buffered.slice(0, newline).trim()
-      buffered = buffered.slice(newline + 1)
-      const data = line.startsWith('data:') ? line.slice('data:'.length).trim() : ''
-      if (data.length > 0) await writeMessage(JSON.parse(data))
-      newline = buffered.indexOf('\\n')
-    }
-  }
-  for await (const chunk of response.body) {
-    buffered += decoder.decode(chunk, { stream: true })
-    await forwardLines()
-  }
-  buffered += \`\${decoder.decode()}\\n\`
-  await forwardLines()
-}
-
-async function forwardListen(message, writeMessage) {
-  const abortController = new AbortController()
-  openListens.set(message.id, abortController)
-  const timeout = setTimeout(() => abortController.abort(), shortRequestTimeoutMs)
-  let answered = false
-  const relay = async (reply) => {
-    if (reply?.id === message.id) answered = true
-    await writeMessage(reply)
-  }
-  try {
-    const response = await fetch(url, { method: 'POST', ...modernRequest(message), signal: abortController.signal })
-    clearTimeout(timeout)
-    if (!response.ok) throw failedResponseError(response, await response.text())
-    if (response.headers.get('content-type')?.includes('text/event-stream')) {
-      await forwardEventStream(response, relay)
-    } else {
-      for (const reply of parseResponse(response, await response.text())) await relay(reply)
-    }
-    if (!answered) throw new Error('Host MCP subscriptions/listen stream ended without a result')
-  } catch (error) {
-    if (abortController.signal.reason === listenCancelled) return
-    if (abortController.signal.aborted) {
-      throw new Error(\`Host MCP subscriptions/listen exceeded its \${shortRequestTimeoutMs}ms budget and was aborted\`)
-    }
-    throw error
-  } finally {
-    clearTimeout(timeout)
-    openListens.delete(message.id)
-  }
-}
-
-function cancelListen(requestId) {
-  const abortController = openListens.get(requestId)
-  if (abortController === undefined) return false
-  abortController.abort(listenCancelled)
-  return true
 }
 
 let discovery
 
-async function discover() {
-  if (discovery === undefined) {
-    const candidate = (async () => {
-      const [response] = await sendModernRequest({ jsonrpc: '2.0', id: 'bitsentry-discover', method: 'server/discover' })
-      if (response?.error !== undefined || response?.result === undefined) {
-        throw new Error(response?.error?.message ?? 'Stateless MCP discovery failed')
-      }
-      return response.result
-    })()
-    discovery = candidate
-    try {
-      return await candidate
-    } catch (error) {
-      if (discovery === candidate) discovery = undefined
-      throw error
-    }
+async function requestDiscovery() {
+  for await (const reply of exchange({ jsonrpc: '2.0', id: 'bitsentry-discover', method: 'server/discover' })) {
+    if (reply?.error === undefined && reply?.result !== undefined) return reply.result
+    throw new Error(reply?.error?.message ?? 'Stateless MCP discovery failed')
   }
-  return await discovery
+  throw new Error('Stateless MCP discovery failed')
 }
 
-async function handleLegacyRequest(message) {
-  if (message.method === 'notifications/initialized') return []
+function discover() {
+  discovery ??= requestDiscovery().catch((error) => {
+    discovery = undefined
+    throw error
+  })
+  return discovery
+}
+
+async function* handleLegacyRequest(message) {
+  if (message.method === 'notifications/initialized') return
   if (message.method === 'initialize') {
     const result = await discover()
-    return [{
+    yield {
       jsonrpc: '2.0',
       id: message.id ?? null,
       result: {
@@ -206,16 +215,16 @@ async function handleLegacyRequest(message) {
         serverInfo: { name: 'bitsentry-host-tools', version: '1.0.0' },
         ...(typeof result.instructions === 'string' ? { instructions: result.instructions } : {}),
       },
-    }]
+    }
+    return
   }
-  return await sendModernRequest(message)
+  yield* exchange(message)
 }
 
 if (!url || !token || !contextId) {
   process.stderr.write('BITSENTRY_MCP_URL, BITSENTRY_MCP_TOKEN, and BITSENTRY_MCP_CONTEXT_ID are required.\\n')
   process.exitCode = 1
 } else {
-  const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
   ;(async () => {
     let stdout = Promise.resolve()
     const pending = new Set()
@@ -231,13 +240,11 @@ if (!url || !token || !contextId) {
       let request
       try {
         request = JSON.parse(line)
-        if (request.method === 'subscriptions/listen') {
-          await forwardListen(request, writeMessage)
+        if (request.method === 'notifications/cancelled') {
+          inFlightRequests.get(request.params?.requestId)?.cancel()
           return
         }
-        if (request.method === 'notifications/cancelled' && cancelListen(request.params?.requestId)) return
-        const messages = await handleLegacyRequest(request)
-        for (const message of messages) await writeMessage(message)
+        for await (const message of handleLegacyRequest(request)) await writeMessage(message)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (!isRecord(request) || request.id === undefined) {
@@ -248,12 +255,14 @@ if (!url || !token || !contextId) {
         await writeMessage({ jsonrpc: '2.0', error: { code: -32000, message }, id })
       }
     }
-    for await (const line of input) {
+    for await (const line of readLines(process.stdin)) {
       if (line.trim().length === 0) continue
       const task = handleLine(line).finally(() => pending.delete(task))
       pending.add(task)
     }
-    for (const requestId of [...openListens.keys()]) cancelListen(requestId)
+    for (const request of inFlightRequests.values()) {
+      if (request.isListen) request.cancel()
+    }
     await Promise.allSettled(pending)
   })()
 }

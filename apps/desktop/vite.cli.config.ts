@@ -81,8 +81,6 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@bitsentry/core': resolve(__dirname, '../../packages/core/src'),
-      '@bitsentry/components': resolve(__dirname, '../../packages/components/src'),
       '@bitsentry-ce/desktop-cli': resolve(__dirname, '../../packages/desktop-cli/src'),
       '@bitsentry-ce/agent-providers': resolve(__dirname, '../../packages/agent-providers/src'),
       '@bitsentry-ce/coding-agents': resolve(__dirname, '../../packages/coding-agents/src'),

@@ -105,12 +105,5 @@ export function loadIncidentTokenUsage(): Record<string, AgentThreadTokenUsage> 
 export function saveIncidentTokenUsage(
   tokenUsageByIncident: Record<string, AgentThreadTokenUsage>,
 ): void {
-  try {
-    localStorage.setItem(
-      INCIDENT_TOKEN_USAGE_KEY,
-      JSON.stringify(tokenUsageByIncident),
-    );
-  } catch {
-    // Storage can be unavailable (private mode or full quota); persistence is best effort.
-  }
+  saveLocalStorageJson(INCIDENT_TOKEN_USAGE_KEY, tokenUsageByIncident);
 }

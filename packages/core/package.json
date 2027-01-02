@@ -1,6 +1,6 @@
 {
   "name": "@bitsentry-ce/core",
-  "version": "0.1.0-beta.1",
+  "version": "0.12.14",
   "private": true,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,6 +17,18 @@
       "types": "./dist/features/agent-runtime/index.d.ts",
       "default": "./dist/features/agent-runtime/index.js"
     },
+    "./features/mcp": {
+      "types": "./dist/features/mcp/index.d.ts",
+      "default": "./dist/features/mcp/index.js"
+    },
+    "./features/mcp-access": {
+      "types": "./dist/features/mcp-access/index.d.ts",
+      "default": "./dist/features/mcp-access/index.js"
+    },
+    "./features/mcp/mcp-http-client": {
+      "types": "./dist/features/mcp/mcp-http-client.d.ts",
+      "default": "./dist/features/mcp/mcp-http-client.js"
+    },
     "./features/agent-runtime/types": {
       "types": "./dist/features/agent-runtime/types.d.ts",
       "default": "./dist/features/agent-runtime/types.js"
@@ -28,10 +40,6 @@
     "./features/agent-runtime/shared/effect-orchestration": {
       "types": "./dist/features/agent-runtime/shared/effect-orchestration.d.ts",
       "default": "./dist/features/agent-runtime/shared/effect-orchestration.js"
-    },
-    "./features/agent-runtime/shared/local-process": {
-      "types": "./dist/features/agent-runtime/shared/local-process.d.ts",
-      "default": "./dist/features/agent-runtime/shared/local-process.js"
     },
     "./features/agent-runtime/shared/ssh-journal-query-builder": {
       "types": "./dist/features/agent-runtime/shared/ssh-journal-query-builder.d.ts",
@@ -53,6 +61,10 @@
       "types": "./dist/features/runbooks/desktop-runbook-pro.types.d.ts",
       "default": "./dist/features/runbooks/desktop-runbook-pro.types.js"
     },
+    "./features/runbooks/desktop-runbook-result.store": {
+      "types": "./dist/features/runbooks/desktop-runbook-result.store.d.ts",
+      "default": "./dist/features/runbooks/desktop-runbook-result.store.js"
+    },
     "./features/runbooks/authoring": {
       "types": "./dist/features/runbooks/authoring.d.ts",
       "default": "./dist/features/runbooks/authoring.js"
@@ -69,13 +81,21 @@
       "types": "./dist/features/runbooks/worker-v2.schemas.d.ts",
       "default": "./dist/features/runbooks/worker-v2.schemas.js"
     },
-    "./features/plugins/plugins.types": {
-      "types": "./dist/features/plugins/plugins.types.d.ts",
-      "default": "./dist/features/plugins/plugins.types.js"
+    "./features/connectors/connectors.types": {
+      "types": "./dist/features/connectors/connectors.types.d.ts",
+      "default": "./dist/features/connectors/connectors.types.js"
     },
     "./features/chat/citations": {
       "types": "./dist/features/chat/citations.d.ts",
       "default": "./dist/features/chat/citations.js"
+    },
+    "./features/desktop-state/desktop-state.handlers": {
+      "types": "./dist/features/desktop-state/desktop-state.handlers.d.ts",
+      "default": "./dist/features/desktop-state/desktop-state.handlers.js"
+    },
+    "./features/desktop/desktop-database-client": {
+      "types": "./dist/features/desktop/desktop-database-client.d.ts",
+      "default": "./dist/features/desktop/desktop-database-client.js"
     },
     "./features/desktop/desktop-ipc": {
       "types": "./dist/features/desktop/desktop-ipc.d.ts",
@@ -88,6 +108,14 @@
     "./features/desktop/query-read-only-sqlite": {
       "types": "./dist/features/desktop/query-read-only-sqlite.d.ts",
       "default": "./dist/features/desktop/query-read-only-sqlite.js"
+    },
+    "./features/desktop/shutdown-coordinator": {
+      "types": "./dist/features/desktop/shutdown-coordinator.d.ts",
+      "default": "./dist/features/desktop/shutdown-coordinator.js"
+    },
+    "./features/desktop/summarizeTelemetryShape": {
+      "types": "./dist/features/desktop/summarizeTelemetryShape.d.ts",
+      "default": "./dist/features/desktop/summarizeTelemetryShape.js"
     },
     "./features/llm/modelCatalog": {
       "types": "./dist/features/llm/modelCatalog.d.ts",
@@ -122,7 +150,8 @@
     "generate:agent-model-prices": "node scripts/generate-agent-model-prices.ts"
   },
   "dependencies": {
-    "@bitsentry/plugin-sdk": "workspace:*",
+    "@bitsentry/connector-sdk": "workspace:*",
+    "@modelcontextprotocol/server": "2.6.0",
     "@trpc/server": "^11.10.0",
     "better-sqlite3": "^12.11.1",
     "effect": "3.22.0",

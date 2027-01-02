@@ -1,5 +1,5 @@
 import type { JsonObject } from '../../json.types'
-import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
+import { customerReportDisplayText } from "@bitsentry-ce/core/features/connectors";
 import { citationsToPlainText } from "@bitsentry-ce/core/features/chat/citations";
 import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type { SavedProviderConfig } from "../../chat/types";

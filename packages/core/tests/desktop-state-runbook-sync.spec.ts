@@ -86,6 +86,7 @@ function createDb(runbooks: Row[], actions: Row[] = []) {
       investigationReport: table(empty),
       $queryRawUnsafe: async () => [],
       $executeRawUnsafe: async () => undefined,
+      $transaction: <T>(operation: () => Promise<T>) => operation(),
     },
     runbooks,
   };

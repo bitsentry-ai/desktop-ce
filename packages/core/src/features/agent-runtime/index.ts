@@ -22,19 +22,18 @@ export type {
 } from "./types";
 export {
   agentToolCallSchema,
-  createAgentToolResultEnvelope,
   type AgentToolCall,
-  type AgentToolResult,
-  type AgentToolResultEnvelope,
   type AgentToolProtocol,
 } from './tool-protocol'
 export {
+  effectiveHostToolNameSchema,
   executeHostTool,
   getHostTool,
   getHostTools,
   isHostToolName,
   RUNBOOK_COMPLETION_WAIT_TIMEOUT_MS,
   type AgentSessionRef,
+  type EffectiveHostToolName,
   type ExecuteRunbookHostToolInput,
   type HostToolContext,
   type HostToolEvent,
@@ -42,5 +41,14 @@ export {
   hideUrlSecrets,
   modelVisibleSteps,
 } from './host-tools'
+export {
+  MCP_GATEWAY_HOST_TOOL_NAMES,
+  UNAVAILABLE_RUNBOOK_GATEWAY,
+  buildMcpGatewayHostTools,
+  getEffectiveHostToolNames,
+  getMcpGatewayHostTool,
+  isEffectiveHostToolName,
+  isMcpGatewayToolName,
+} from './mcp-host-tools'
 export { CUSTOMER_REPORT_INTAKE_PROMPT, type CustomerReportIntakePort } from './customer-report-intake-tool'
 export { asksFor, declinesRunbookExecution } from './execution-consent'

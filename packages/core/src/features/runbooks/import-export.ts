@@ -38,10 +38,10 @@ type GlobalReferenceActionShape = {
   url?: string;
   body?: string;
   query?: string;
-  pluginId?: string;
-  pluginActionId?: string;
-  pluginInput?: string;
-  pluginAuth?: string;
+  connectorId?: string;
+  connectorActionId?: string;
+  connectorInput?: string;
+  connectorAuth?: string;
   headers?: Array<{ key: string; value: string }>;
 };
 
@@ -54,8 +54,8 @@ function collectActionGlobalReferences(
   collectStringGlobalReferences(action.url, references);
   collectStringGlobalReferences(action.body, references);
   collectStringGlobalReferences(action.query, references);
-  collectStringGlobalReferences(action.pluginInput, references);
-  collectStringGlobalReferences(action.pluginAuth, references);
+  collectStringGlobalReferences(action.connectorInput, references);
+  collectStringGlobalReferences(action.connectorAuth, references);
 
   for (const header of action.headers ?? []) {
     collectStringGlobalReferences(header.key, references);
@@ -66,24 +66,11 @@ function collectActionGlobalReferences(
 export function normalizeRunbookImportOptions(
   options?: RunbookImportOptions,
 ): NormalizedRunbookImportOptions {
-  if (options === undefined) {
-    return defaultRunbookImportOptions();
-  }
-
   return {
-    conflictPolicy: options.conflictPolicy ?? "duplicate",
-    preserveIds: options.preserveIds ?? false,
-    includeGlobals: options.includeGlobals ?? false,
-    dryRun: options.dryRun ?? false,
-  };
-}
-
-function defaultRunbookImportOptions(): NormalizedRunbookImportOptions {
-  return {
-    conflictPolicy: "duplicate",
-    preserveIds: false,
-    includeGlobals: false,
-    dryRun: false,
+    conflictPolicy: options?.conflictPolicy ?? "duplicate",
+    preserveIds: options?.preserveIds ?? false,
+    includeGlobals: options?.includeGlobals ?? false,
+    dryRun: options?.dryRun ?? false,
   };
 }
 

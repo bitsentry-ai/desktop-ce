@@ -9,10 +9,6 @@ import { settingsDescriptionClass, settingsLabelClass, settingsPageTitleClass } 
 
 type Translate = ReturnType<typeof useTranslation>['t']
 
-interface TelemetrySectionProps {
-  embedded?: boolean
-}
-
 const telemetryStatusKey = [CE_QUERY_KEY_PREFIX, 'desktop-telemetry-status']
 
 function getToggleTitle(enabled: boolean, t: Translate): string {
@@ -93,7 +89,7 @@ function renderLoadError(loadError: boolean, t: Translate): ReactNode {
   )
 }
 
-export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
+export function TelemetrySection() {
   const { t } = useTranslation()
   const { toast } = useToast()
   const [saving, setSaving] = useState(false)
@@ -173,10 +169,6 @@ export function TelemetrySection({ embedded = false }: TelemetrySectionProps) {
       </div>
     </div>
   )
-
-  if (embedded) {
-    return <div id="telemetry">{body}</div>
-  }
 
   return (
     <section id="telemetry">

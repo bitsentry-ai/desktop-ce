@@ -109,15 +109,7 @@ export interface SandboxTokenBudgetMetadata {
 
 interface TokenUsageEvent extends AgentEvent {
   type: 'token_usage'
-  tokenUsage: {
-    kind?: 'estimate' | 'actual'
-    observedAt?: string
-    inputTokens: number
-    outputTokens: number
-    contextTokens?: number
-    contextLimit?: number
-    sandboxTokenBudget?: SandboxTokenBudgetMetadata
-  }
+  tokenUsage: AgentThreadTokenUsage
 }
 
 /**
@@ -248,6 +240,7 @@ export type ChatMessage =
       id?: string
       kind: 'user'
       text: string
+      sentBy?: string
       attachments?: AgentChatAttachment[]
     }
   | {
@@ -272,6 +265,7 @@ export interface AgentQueuedMessage {
   queuedAt: string
   /** Waiting to join the running turn as a steer rather than to run after it. */
   steer?: boolean
+  sentBy?: string
 }
 
 export interface AgentThreadSnapshot {
@@ -386,6 +380,8 @@ export type AgentEventData =
  */
 export interface AgentStartInput {
   prompt: string
+  /** The other app that wrote the prompt, by the name of its key. Such text never counts as typed by the engineer. */
+  sentBy?: string
   timeoutMs?: number  // Default: 300000 (5 minutes) for thinking models
   attachments?: AgentChatAttachment[]
   llm?: AgentLlmSelection
@@ -412,6 +408,8 @@ export type AgentMessageDelivery = z.infer<typeof agentMessageDeliverySchema>
 
 export interface AgentSendInput {
   message: string
+  /** The other app that wrote the message, by the name of its key. Such text never counts as typed by the engineer. */
+  sentBy?: string
   sessionId?: string  // Optional: continue existing session
   delivery?: AgentMessageDelivery
   attachments?: AgentChatAttachment[]
@@ -501,9 +499,9 @@ export interface RunbookAction {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: string
   body?: string
-  pluginId?: string
-  pluginActionId?: string
-  pluginInput?: string
+  connectorId?: string
+  connectorActionId?: string
+  connectorInput?: string
   sourceId?: string
   parameters?: Array<{
     id: string
@@ -534,7 +532,6 @@ type JournalctlPriority = 'emerg' | 'alert' | 'crit' | 'err' | 'warning' | 'noti
  * SSH journal query tool input (strictly typed).
  */
 export interface SshJournalQueryInput {
-  sourceId?: string  // Future: reference to saved source
   host: string
   username: string
   port?: number

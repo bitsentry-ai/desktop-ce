@@ -9,11 +9,11 @@ import type { SavedProviderConfig } from '@bitsentry-ce/components/chat/types'
 import { getProviderModelOptions } from '@bitsentry-ce/components/chat/utils'
 import { useRunbookResourceData } from '@bitsentry-ce/components/desktop/runbook/useRunbookResourceData'
 import {
-  clearDiscoveredModels,
   getProviderModelOptionsWithDiscovery,
+  publishDiscoveredModels,
   useDiscoveredModels,
 } from '@bitsentry-ce/components/llm/modelDiscovery'
-import { resolveSyncedModelId } from '@bitsentry-ce/components/investigation/provider-selection'
+import { resolveSyncedModelId } from '@bitsentry-ce/components/investigation/resolve-synced-model-id'
 import { initI18nForTests } from './helpers/initI18nForTests'
 
 initI18nForTests()
@@ -98,8 +98,8 @@ describe('ModelPicker live API models', () => {
   afterEach(() => {
     cleanup()
     uninstallDesktopApi()
-    clearDiscoveredModels('anthropic')
-    clearDiscoveredModels('opencode')
+    publishDiscoveredModels('anthropic', [])
+    publishDiscoveredModels('opencode', [])
     listModels.mockReset()
   })
 

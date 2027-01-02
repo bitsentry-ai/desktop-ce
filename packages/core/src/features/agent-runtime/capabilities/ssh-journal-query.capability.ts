@@ -99,7 +99,6 @@ export function resolveSshControlPath(
  * Provides runtime validation and type safety.
  */
 const sshJournalQuerySchema = z.object({
-  sourceId: z.string().optional(),
   host: z.string().min(1).max(253).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/, 'Invalid hostname format'),
   username: z.string().min(1).max(32).regex(/^\w[\w.-]*$/, 'Invalid username format'),
   since: z.string().min(1).max(100).regex(/^[a-zA-Z0-9:\-'" ]+$/, 'Invalid since format'),

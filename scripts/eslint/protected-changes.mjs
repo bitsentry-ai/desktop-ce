@@ -1,4 +1,4 @@
-const submodules = /^packages\/(electron-trpc|plugin-sdk|plugins\/[^/]+)(\/|$)/;
+const submodules = /^packages\/(electron-trpc|connector-sdk|connectors\/[^/]+)(\/|$)/;
 
 const checkFiles = [
   /^eslint\.config\.[cm]?[jt]s$/,

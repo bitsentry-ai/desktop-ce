@@ -42,19 +42,3 @@ export interface GeneralSettings {
 
 export type UpdateGeneralSettingsInput = Partial<GeneralSettings>;
 export type UpdateSecurityPolicyInput = Partial<SecurityPolicy>;
-
-/**
- * Data Policy: AI redaction rules and outbound data handling
- */
-export interface DataPolicy {
-  payloadClass: "incident_bundle";
-  payloadClassDescription: string;
-  rawDataOverride: boolean;
-  rawDataOverrideDescription: string;
-  redactionRules: Array<{
-    label: string;
-    description: string;
-  }>;
-  version: string;
-  disclaimer: string;
-}

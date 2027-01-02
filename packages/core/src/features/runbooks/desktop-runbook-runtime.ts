@@ -1,33 +1,22 @@
 import type {
   RunbookExecutionRecord,
   RunbookRecord,
+  RunbookTriggerContext,
 } from "./desktop-runbook.types";
 import type {
   RunbookExportArtifactV1,
   RunbookImportOptions,
   RunbookImportSummary,
 } from "./export.schemas";
-import type { DesktopPluginRuntimeService } from "../plugins/desktop-plugin-registry";
-import type { ErrorSourceType } from "../error-sources/desktop-error-sources.types";
+import type { DesktopConnectorRuntimeService } from "../connectors/desktop-connector-registry";
+import type { ExternalMcpGatewayPort } from "../mcp";
 
 export interface ExecuteRunbookInput {
   runbookId: string;
   parameterValues?: Record<string, string>;
   incidentThreadId?: string;
   accessLevel?: "auto-accept-edits" | "full-access";
-  triggerContext?: {
-    entrypoint:
-      | "runbooks"
-      | "incident_detail"
-      | "incident_workspace"
-      | "diagnosis";
-    needId?: string;
-    needLabel?: string;
-    sourceId?: string;
-    sourceName?: string;
-    sourceType?: ErrorSourceType;
-    incidentThreadId?: string;
-  };
+  triggerContext?: RunbookTriggerContext;
 }
 
 interface WaitForExecutionOptions {
@@ -170,7 +159,7 @@ export interface DesktopEditionRunbookRuntimeBindings<
   ExternalSourceRunbookQueryService: new (
     sourcesRepository: TErrorSourcesRepositoryAdapter,
     options?: { defaultLimit?: number },
-    pluginRuntime?: DesktopPluginRuntimeService,
+    connectorRuntime?: DesktopConnectorRuntimeService,
   ) => TExternalSourceRunbookQueryService;
   RunbookResultStore: new (db: TDb) => TRunbookResultStore;
   LocalAiProvider: new (db: TDb) => TLocalAiProvider;
@@ -183,9 +172,11 @@ export interface DesktopEditionRunbookRuntimeBindings<
     windowGetter: () => null,
     options: undefined,
     localAiProvider: TLocalAiProvider,
-    pluginRuntime?: DesktopPluginRuntimeService,
+    connectorRuntime?: DesktopConnectorRuntimeService,
+    mcpGateway?: ExternalMcpGatewayPort,
   ) => TExecutionService;
-  createPluginRuntime?: () => DesktopPluginRuntimeService;
+  createConnectorRuntime?: () => DesktopConnectorRuntimeService;
+  createMcpGateway?: () => ExternalMcpGatewayPort;
   createRunbookHandlers(
     db: TDb,
     args: {
@@ -204,14 +195,6 @@ async function invokeHandler<T>(
 ): Promise<T> {
   const handler = handlers[channel];
   return (await handler(payload)) as T;
-}
-
-function findDatabasePath(rows: Array<{ path?: string }>): string {
-  const row = rows.find((candidate): boolean => {
-    return candidate.path !== undefined && candidate.path !== "";
-  });
-
-  return row?.path ?? "";
 }
 
 export function createDesktopEditionRunbookRuntimeBindings<
@@ -249,15 +232,25 @@ export function createDesktopEditionRunbookRuntimeBindings<
   TExecutionService,
   TRunbookHandlers
 > {
-  let pluginRuntime: DesktopPluginRuntimeService | undefined
+  let connectorRuntime: DesktopConnectorRuntimeService | undefined
+  let mcpGateway: ExternalMcpGatewayPort | undefined
 
-  function getPluginRuntime(): DesktopPluginRuntimeService | undefined {
-    if (bindings.createPluginRuntime === undefined) {
+  function getConnectorRuntime(): DesktopConnectorRuntimeService | undefined {
+    if (bindings.createConnectorRuntime === undefined) {
       return undefined
     }
 
-    pluginRuntime ??= bindings.createPluginRuntime()
-    return pluginRuntime
+    connectorRuntime ??= bindings.createConnectorRuntime()
+    return connectorRuntime
+  }
+
+  function getMcpGateway(): ExternalMcpGatewayPort | undefined {
+    if (bindings.createMcpGateway === undefined) {
+      return undefined
+    }
+
+    mcpGateway ??= bindings.createMcpGateway()
+    return mcpGateway
   }
 
   return {
@@ -281,7 +274,7 @@ export function createDesktopEditionRunbookRuntimeBindings<
       return new bindings.RunbookStore(db, globalVariablesService);
     },
     createExternalSourceRunbookQueryService(db) {
-      const runtime = getPluginRuntime();
+      const runtime = getConnectorRuntime();
       return new bindings.ExternalSourceRunbookQueryService(
         new bindings.ErrorSourcesRepositoryAdapter(db),
         undefined,
@@ -311,7 +304,8 @@ export function createDesktopEditionRunbookRuntimeBindings<
         () => null,
         undefined,
         localAiProvider,
-        getPluginRuntime(),
+        getConnectorRuntime(),
+        getMcpGateway(),
       );
     },
     createRunbookHandlers(db, args) {
@@ -472,14 +466,6 @@ export class DesktopRunbookRuntimeBase {
     );
   }
 
-  async getRunbook(runbookId: string): Promise<RunbookRecord | null> {
-    return invokeHandler<RunbookRecord | null>(
-      this.dependencies.runbookHandlers,
-      "runbooks:get",
-      { id: runbookId },
-    );
-  }
-
   async deleteRunbook(runbookId: string): Promise<{ ok: true }> {
     return invokeHandler<{ ok: true }>(
       this.dependencies.runbookHandlers,
@@ -561,12 +547,5 @@ export class DesktopRunbookRuntimeBase {
       options,
     );
     return this.getExecution(executionId);
-  }
-
-  async getDatabasePath(): Promise<string> {
-    const rows = await this.dependencies.db.$queryRawUnsafe<
-      Array<{ path?: string }>
-    >("PRAGMA database_list");
-    return findDatabasePath(rows);
   }
 }

@@ -5,7 +5,7 @@ import { AGENT_USAGE_QUERY_KEY } from "../settings/codingAgentAccounts";
 
 const LIMITS_STALE_MS = 10 * 60_000;
 
-function requireUsage(usage: AgentUsageApi | undefined, message: string): AgentUsageApi {
+export function requireUsage(usage: AgentUsageApi | undefined, message: string): AgentUsageApi {
   if (usage === undefined) throw new Error(message);
   return usage;
 }

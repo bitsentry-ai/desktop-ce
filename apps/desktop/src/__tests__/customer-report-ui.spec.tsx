@@ -13,11 +13,12 @@ import {
   type CustomerReportInput,
   type CustomerReportIntake,
   type CustomerReportIntakeStart,
-} from "@bitsentry-ce/core/features/plugins";
+} from "@bitsentry-ce/core/features/connectors";
 import { ChatBubble } from "@bitsentry-ce/components/chat/ChatBubble";
 import { Composer } from "@bitsentry-ce/components/chat/Composer";
 import { CustomerReportIntakeChatContext, useCustomerReportIntake } from "@bitsentry-ce/components/chat/useCustomerReportIntake";
 import type { ChatMessage } from "@bitsentry-ce/components/chat/types";
+import { createComposerProps } from "./helpers/createComposerProps";
 import { spyOnTranslation } from "./helpers/spyOnTranslation";
 
 spyOnTranslation((key) => key);
@@ -75,30 +76,10 @@ function ThreadContent({ service, busy, sent, initial = [], threadId = THREAD }:
     <CustomerReportIntakeChatContext.Provider value={intake.chat}>
       {messages.map((text, index) => <ChatBubble key={index} msg={{ kind: "user", text } as ChatMessage} providerKey="openai" />)}
       <Composer
+        {...createComposerProps()}
         prompt={prompt}
         onPromptChange={setPrompt}
-        onSend={vi.fn()}
-        onCancel={vi.fn()}
         isProcessing={busy}
-        isBlocked={false}
-        isArchived={false}
-        composerImages={[]}
-        onRemoveImage={vi.fn()}
-        onPickImages={vi.fn()}
-        onPickFiles={vi.fn()}
-        onImageFilesSelected={vi.fn()}
-        onPaste={vi.fn()}
-        imageInputRef={React.createRef<HTMLInputElement>()}
-        fileInputRef={React.createRef<HTMLInputElement>()}
-        selectedProviderKey={null}
-        selectedModelId=""
-        onSelectProvider={vi.fn()}
-        onSelectModel={vi.fn()}
-        configuredProviderKeys={[]}
-        providerConfigs={{}}
-        selectedModelCapability={undefined}
-        thinkingEnabled={false}
-        onThinkingToggle={vi.fn()}
         customerReportIntake={intake.composer}
       />
     </CustomerReportIntakeChatContext.Provider>

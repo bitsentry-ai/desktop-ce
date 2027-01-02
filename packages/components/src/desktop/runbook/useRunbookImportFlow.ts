@@ -2,7 +2,6 @@ import type { JsonInputObject } from '../../json.types'
 import { useCallback, useRef, useState, type SetStateAction } from "react";
 
 import { toast as showToast } from "../../hooks/use-toast";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
   RunbookExportArtifactV1,
   RunbookImportOptions,
@@ -10,14 +9,10 @@ import type {
   RunbookRecord,
 } from "../../services/contracts";
 import { getDesktopApi } from "../../services/desktop-api";
-import type { TranslationFn } from "./types";
+import type { DesktopIpcInvoke, TranslationFn } from "./types";
 import type { RunbookImportConflictPolicy } from "../../runbook/RunbookImportDialog";
+import { toErrorMessage } from "./runbookRecordHelpers";
 import { RUNBOOK_ARTIFACT_FILE_FILTERS, summarizeImportResult } from "./storageHelpers";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,
@@ -267,17 +262,4 @@ export function useRunbookImportFlow({
     handleOpenImportDialog,
     handleConfirmImport,
   };
-}
-
-function toErrorMessage(error: unknown): string {
-  let message = "";
-  if (error instanceof Error) {
-    message = error.message.trim();
-  }
-
-  if (message.length > 0) {
-    return message;
-  }
-
-  return "Unknown error";
 }

@@ -1,28 +1,16 @@
 import { asArray, asRecord, asString, type AccessLevel, type JsonObject } from '../types.js'
-import type { AcpToolCallRegistry } from './normalizer.js'
-import type {
-  AcpPermissionOption,
-  AcpPermissionOptionKind,
-  AcpPermissionResponse,
-  AcpToolCallIdentity,
-  AcpToolCallLocation,
-  AcpToolKind,
+import { extractLocations, type AcpToolCallRegistry } from './normalizer.js'
+import {
+  acpToolKindSchema,
+  type AcpPermissionOption,
+  type AcpPermissionOptionKind,
+  type AcpPermissionResponse,
+  type AcpToolCallIdentity,
+  type AcpToolCallLocation,
+  type AcpToolKind,
 } from './types.js'
 
 const READ_ONLY_KINDS = new Set<AcpToolKind>(['read', 'search', 'think'])
-
-const KNOWN_TOOL_KINDS = new Set<AcpToolKind>([
-  'read',
-  'edit',
-  'delete',
-  'move',
-  'search',
-  'execute',
-  'think',
-  'fetch',
-  'switch_mode',
-  'other',
-])
 
 export interface AcpPermissionRequestInfo {
   sessionId?: string
@@ -50,8 +38,7 @@ export interface AcpPermissionPolicyOptions {
 }
 
 function normalizeKnownKind(value: unknown): AcpToolKind | undefined {
-  if (typeof value !== 'string') return undefined
-  return KNOWN_TOOL_KINDS.has(value as AcpToolKind) ? (value as AcpToolKind) : undefined
+  return acpToolKindSchema.safeParse(value).data
 }
 
 function parsePermissionOptions(rawOptions: unknown): AcpPermissionOption[] {
@@ -71,18 +58,6 @@ function parsePermissionOptions(rawOptions: unknown): AcpPermissionOption[] {
     }
   }
   return options
-}
-
-function extractRequestLocations(record: JsonObject | undefined): AcpToolCallLocation[] {
-  const result: AcpToolCallLocation[] = []
-  for (const entry of asArray(record?.locations)) {
-    const loc = asRecord(entry)
-    const filePath = asString(loc?.path)
-    if (filePath === undefined) continue
-    const line = typeof loc?.line === 'number' && Number.isFinite(loc.line) ? loc.line : undefined
-    result.push(line === undefined ? { path: filePath } : { path: filePath, line })
-  }
-  return result
 }
 
 /**
@@ -115,8 +90,6 @@ export function parseAcpPermissionRequest(
   const kind = isV2Command ? 'execute' : explicitKind
   const hasRawInput = (active !== undefined && Object.hasOwn(active, 'rawInput')) || remembered?.hasRawInput === true
   const rawInput = asRecord(active?.rawInput)
-  const locations = extractRequestLocations(active)
-  const mergedLocations = locations.length > 0 ? locations : (remembered?.locations ?? [])
 
   return {
     sessionId,
@@ -126,7 +99,7 @@ export function parseAcpPermissionRequest(
     kind,
     hasRawInput,
     ...(rawInput === undefined ? {} : { rawInput }),
-    locations: mergedLocations,
+    locations: extractLocations(active?.locations) ?? remembered?.locations ?? [],
     command,
     options,
     remembered,

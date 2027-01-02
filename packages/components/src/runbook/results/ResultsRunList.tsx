@@ -12,23 +12,21 @@ import { EmptyState } from "../../ui/empty-state";
 import { formatRunDuration, runDurationMs } from "../runOutcome";
 import { RunStatusGlyph } from "./RunStatusGlyph";
 import { RunStatusLabel } from "./RunStatusLabel";
-import { RunStepMeter } from "./RunStepMeter";
+import { RUN_STATUS_LABEL_KEY } from "./run-status-label-key";
 import { FetchErrorState, LoadingState } from "./ResultsStates";
 import type { ResultsRunSummary } from "./results-run-summary";
 
-function ResultRowDetail({ result }: { result: ResultsRunSummary }) {
-  const { t } = useTranslation();
-  const duration = runDurationMs(result.startedAt, result.completedAt);
+const PILL_STATUSES = new Set<ResultsRunSummary["status"]>([
+  "failed",
+  "running",
+  "awaiting_approval",
+  "awaiting_review",
+]);
 
-  return (
-    <div className="mt-0.5 truncate text-[13px] text-muted-foreground">
-      <span className="font-mono text-xs max-sm:hidden">
-        {result.executionId.slice(0, 8)}
-      </span>
-      <span className="sm:hidden">{shortRelativeTime(result.startedAt, t)}</span>
-      {duration !== null && ` · ${formatRunDuration(duration, t)}`}
-    </div>
-  );
+function ResultStatus({ status }: Pick<ResultsRunSummary, "status">) {
+  const { t } = useTranslation();
+  if (PILL_STATUSES.has(status)) return <RunStatusLabel status={status} />;
+  return <span className="sr-only">{t(RUN_STATUS_LABEL_KEY[status])}</span>;
 }
 
 function ResultStartedAt({
@@ -43,7 +41,7 @@ function ResultStartedAt({
     <time
       dateTime={result.startedAt}
       title={formatDateTime(result.startedAt)}
-      className="hidden min-w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground sm:block"
+      className="min-w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
     >
       {shortRelativeTime(result.startedAt, t)}
     </time>
@@ -59,6 +57,8 @@ function ResultRow({
   onSelect: (runId: string) => void;
   result: ResultsRunSummary;
 }) {
+  const { t } = useTranslation();
+  const duration = runDurationMs(result.startedAt, result.completedAt);
   return (
     <div className={LIST_ROW_CLASS}>
       <button
@@ -70,14 +70,15 @@ function ResultRow({
         className="flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left focus-visible:outline-none"
       >
         <RunStatusGlyph status={result.status} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium text-foreground">
-            {markHiddenCharacters(result.runbookTitle)}
-          </div>
-          <ResultRowDetail result={result} />
+        <div className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {markHiddenCharacters(result.runbookTitle)}
         </div>
-        <RunStatusLabel status={result.status} />
-        <RunStepMeter result={result} />
+        <ResultStatus status={result.status} />
+        {duration !== null && (
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {formatRunDuration(duration, t)}
+          </span>
+        )}
         <ResultStartedAt formatDateTime={formatDateTime} result={result} />
       </button>
     </div>

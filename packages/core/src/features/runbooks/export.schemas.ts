@@ -53,10 +53,10 @@ const canonicalExportedRunbookActionV1Schema = z.object({
   method: runbookHttpMethodSchema.optional(),
   headers: z.array(runbookHttpHeaderSchema).optional(),
   body: z.string().optional(),
-  pluginId: z.string().optional(),
-  pluginActionId: z.string().optional(),
-  pluginInput: z.string().optional(),
-  pluginAuth: z.string().optional(),
+  connectorId: z.string().optional(),
+  connectorActionId: z.string().optional(),
+  connectorInput: z.string().optional(),
+  connectorAuth: z.string().optional(),
   query: z.string().optional(),
   sourceId: z.string().optional(),
   sourceRef: z.string().optional(),
@@ -110,7 +110,7 @@ export const exportedExternalSourceCredentialsV1Schema = z.object({
 
 export const exportedExternalSourceV1Schema = z.object({
   ref: z.string(),
-  pluginId: z.string().optional(),
+  connectorId: z.string().optional(),
   sourceType: errorSourceTypeSchema,
   name: z.string(),
   configuration: jsonObjectSchema.optional(),
@@ -135,8 +135,6 @@ export const exportRunbooksInputSchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
   includeGlobals: z.boolean().optional(),
 });
-
-export const exportRunbooksOutputSchema = runbookExportArtifactV1Schema;
 
 export const runbookImportOptionsSchema = z.object({
   conflictPolicy: z.enum(["duplicate", "skip", "overwrite"]).optional(),
@@ -169,9 +167,6 @@ export const runbookImportSummarySchema = z.object({
 export const importRunbooksOutputSchema = runbookImportSummarySchema;
 
 export type RunbookExportedBy = z.infer<typeof runbookExportedBySchema>;
-export type ExportedRunbookActionParameterV1 = z.infer<
-  typeof exportedRunbookActionParameterV1Schema
->;
 export type ExportedRunbookActionV1 = z.infer<
   typeof exportedRunbookActionV1Schema
 >;
@@ -179,16 +174,9 @@ export type ExportedRunbookV1 = z.infer<typeof exportedRunbookV1Schema>;
 export type ExportedGlobalVariableV1 = z.infer<
   typeof exportedGlobalVariableV1Schema
 >;
-export type ExportedExternalSourceCredentialsV1 = z.infer<
-  typeof exportedExternalSourceCredentialsV1Schema
->;
-export type ExportedExternalSourceV1 = z.infer<
-  typeof exportedExternalSourceV1Schema
->;
 export type RunbookExportArtifactV1 = z.infer<
   typeof runbookExportArtifactV1Schema
 >;
-export type ExportRunbooksInput = z.infer<typeof exportRunbooksInputSchema>;
 export type RunbookImportOptions = z.infer<typeof runbookImportOptionsSchema>;
 export type ImportRunbooksInput = z.infer<typeof importRunbooksInputSchema>;
 export type RunbookImportResult = z.infer<typeof runbookImportResultSchema>;

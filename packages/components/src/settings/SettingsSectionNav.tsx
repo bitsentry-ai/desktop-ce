@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 import { SELECTION_BAR_CLASS } from "../lib/selectionBar";
 
 export interface SettingsSectionNavItem {
-  /** The location hash without `#`, such as `plugins` for `/app-settings#plugins`. */
+  /** The location hash without `#`, such as `connectors` for `/app-settings#connectors`. */
   id: string;
   label: string;
   icon?: LucideIcon;

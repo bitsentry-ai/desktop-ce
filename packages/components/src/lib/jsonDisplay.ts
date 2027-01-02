@@ -35,7 +35,7 @@ function whitespaceForEscapeMarker(marker: string): string | null {
  * as they are. Apply this to freshly serialized JSON only, never to a string
  * that arrived from elsewhere, since an author-written `\n` is real content.
  */
-export function expandJsonWhitespaceEscapes(json: string): string {
+function expandJsonWhitespaceEscapes(json: string): string {
   let result = "";
   let cursor = 0;
   while (cursor < json.length) {
@@ -85,18 +85,11 @@ function formatJsonValue(value: unknown): string {
 
   // Short values stay on one line, but only when nothing needs expanding —
   // otherwise the same payload would show `\n` here and real breaks below.
-  const expandedCompact = expandJsonWhitespaceEscapes(compact);
-  if (compact.length <= COMPACT_VALUE_MAX_LENGTH && expandedCompact === compact) {
+  if (compact.length <= COMPACT_VALUE_MAX_LENGTH && expandJsonWhitespaceEscapes(compact) === compact) {
     return compact;
   }
 
-  try {
-    return collapseBlankLines(
-      expandJsonWhitespaceEscapes(JSON.stringify(value, null, 2)),
-    );
-  } catch {
-    return expandedCompact;
-  }
+  return collapseBlankLines(expandJsonWhitespaceEscapes(JSON.stringify(value, null, 2)));
 }
 
 /**

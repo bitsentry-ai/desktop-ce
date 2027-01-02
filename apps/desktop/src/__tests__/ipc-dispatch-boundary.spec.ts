@@ -55,7 +55,7 @@ describe('desktop IPC dispatch boundary', () => {
     [
       'errorSources:create',
       {
-        pluginId: 'sentry',
+        connectorId: 'sentry',
         sourceType: 'sentry',
         name: 'Production',
         setupValues: { authToken: 'not-a-real-secret' },

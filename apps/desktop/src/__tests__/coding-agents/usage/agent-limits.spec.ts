@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import os from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { z } from 'zod'
@@ -14,6 +13,8 @@ import {
 import { createClaudeCodeLimitsReader } from '@bitsentry-ce/coding-agents/limits/createClaudeCodeLimitsReader'
 import { mapCodexRateLimits, readCodexLimits } from '@bitsentry-ce/coding-agents/limits/codex-limits'
 import { setAgentProcessRuntimeForTesting } from '@bitsentry-ce/agent-providers/process'
+import { fakeAgentCli } from '../../helpers/fakeAgentCli'
+import { isProcessAlive } from '../../helpers/isProcessAlive'
 
 const RESETS_AT_SECONDS = 1_773_200_000
 
@@ -190,9 +191,7 @@ const CLAUDE_USAGE = {
 }
 
 function fakeClaude(reply: string) {
-  const pids: number[] = []
-  const folders: (string | URL | undefined)[] = []
-  const script = `
+  return fakeAgentCli(`
     const reply = ${JSON.stringify(reply)}
     require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
       const request = JSON.parse(line)
@@ -205,16 +204,7 @@ function fakeClaude(reply: string) {
       }
     })
     setInterval(() => {}, 1000)
-  `
-  setAgentProcessRuntimeForTesting({
-    spawn: ((_command: string, _args: readonly string[], options: Parameters<typeof spawn>[2]) => {
-      folders.push(options.cwd)
-      const child = spawn(process.execPath, ['-e', script], options)
-      if (child.pid !== undefined) pids.push(child.pid)
-      return child
-    }) as typeof spawn,
-  })
-  return { pids, folders }
+  `)
 }
 
 function usageReply(subtype: string, response: unknown): string {
@@ -227,16 +217,6 @@ function claudeReader(options: { signedIn?: boolean | null; method?: 'subscripti
     readAccount: () => Promise.resolve({ signedIn: options.signedIn ?? true, method: options.method ?? 'subscription', plan: 'Claude Max 5x' }),
     timeoutMs: options.timeoutMs ?? 5_000,
   })
-}
-
-function isAlive(pid: number | undefined): boolean {
-  if (pid === undefined) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
 }
 
 describe('createClaudeCodeLimitsReader', () => {
@@ -255,7 +235,7 @@ describe('createClaudeCodeLimitsReader', () => {
       ],
     })
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(isAlive(fake.pids[0])).toBe(false)
+    expect(isProcessAlive(fake.pids[0])).toBe(false)
   })
 
   it('leaves out a window with no usage, and keeps the windows when the spend block is off, partial or changed', async () => {
@@ -289,7 +269,7 @@ describe('createClaudeCodeLimitsReader', () => {
     const result = await claudeReader()(new AbortController().signal)
 
     expect(result).toMatchObject({ windows: [{ id: 'claude_code:five_hour' }, {}, {}, {}] })
-    expect(fake.folders).toEqual([os.tmpdir()])
+    expect(fake.calls.map((call) => call.cwd)).toEqual([os.tmpdir()])
   })
 
   it('says limits are not offered when the CLI refuses, answers something unknown, or does not answer', async () => {
@@ -322,7 +302,7 @@ describe('createClaudeCodeLimitsReader', () => {
 
     await expect(read).rejects.toThrow()
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(isAlive(fake.pids[0])).toBe(false)
+    expect(isProcessAlive(fake.pids[0])).toBe(false)
   })
 
   it('starts nothing for an account that is signed out or uses an API key', async () => {

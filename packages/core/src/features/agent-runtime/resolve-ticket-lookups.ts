@@ -1,5 +1,5 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "../../shared/json";
-import { runIntegrationTool } from "./integration-tools";
+import { runConnectorTool } from "./connector-tools";
 import type { HostToolContext } from "./host-tools";
 import type { ToolResult } from "./types";
 
@@ -9,11 +9,11 @@ const LOOKUP_CLASSES = new Map([
   ["service_id", "Service"], ["servicesubcategory_id", "ServiceSubcategory"],
 ]);
 const MAX_CANDIDATES = 5;
-const attributeName = /^[A-Za-z]\w*$/;
+export const attributeName = /^[A-Za-z]\w*$/;
 
 type Lookup = Array<[string, string | number]>;
 type Match = { id: number; fields: JsonObject };
-type Plugins = Parameters<typeof runIntegrationTool>[1];
+type Connectors = Parameters<typeof runConnectorTool>[1];
 
 function lookupOf(value: JsonValue): Lookup | undefined {
   if (!isJsonObject(value)) return undefined;
@@ -25,7 +25,7 @@ function lookupOf(value: JsonValue): Lookup | undefined {
   return criteria.length === 0 ? undefined : criteria;
 }
 
-function oqlString(value: string): string {
+export function oqlString(value: string): string {
   return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 
@@ -37,9 +37,9 @@ function oqlCondition([key, value]: [string, string | number], partial: boolean)
 }
 
 /** The records a lookup matches, or undefined when they could not be read, so iTop resolves the lookup itself. */
-async function matches(context: HostToolContext, plugins: Plugins, connectionId: string, className: string, lookup: Lookup, partial: boolean): Promise<Match[] | undefined> {
+async function matches(context: HostToolContext, connectors: Connectors, connectionId: string, className: string, lookup: Lookup, partial: boolean): Promise<Match[] | undefined> {
   const query = `SELECT ${className} WHERE ${lookup.map((criterion) => oqlCondition(criterion, partial)).join(" AND ")}`;
-  const read = await runIntegrationTool(context.integrationConnections, plugins, {
+  const read = await runConnectorTool(context.connectorConnections, connectors, {
     connectionId, actionId: "list_objects",
     input: { class: className, query, outputFields: [...lookup.map(([key]) => key), "friendlyname"].join(","), limit: MAX_CANDIDATES + 1, page: 1 },
   }, "read", { capture: false });
@@ -86,16 +86,16 @@ function unresolved(field: string, className: string, lookup: Lookup, found: Mat
  * but exactly one record by part of its text becomes that record's own values. Several or no matches ask the engineer,
  * with names, and nothing is proposed.
  */
-export async function resolveTicketLookups(context: HostToolContext, plugins: Plugins, connectionId: string, fields: JsonObject): Promise<{ fields: JsonObject } | { refusal: ToolResult }> {
+export async function resolveTicketLookups(context: HostToolContext, connectors: Connectors, connectionId: string, fields: JsonObject): Promise<{ fields: JsonObject } | { refusal: ToolResult }> {
   const resolved: JsonObject = { ...fields };
   for (const [field, value] of Object.entries(fields)) {
     const className = LOOKUP_CLASSES.get(field);
     const lookup = lookupOf(value);
     if (className === undefined || lookup === undefined) continue;
-    const exact = await matches(context, plugins, connectionId, className, lookup, false);
+    const exact = await matches(context, connectors, connectionId, className, lookup, false);
     if (exact === undefined || exact.length === 1) continue;
     if (exact.length > 1) return { refusal: unresolved(field, className, lookup, exact) };
-    const partial = await matches(context, plugins, connectionId, className, lookup, true);
+    const partial = await matches(context, connectors, connectionId, className, lookup, true);
     if (partial === undefined) continue;
     const [only] = partial;
     if (partial.length !== 1 || only === undefined) return { refusal: unresolved(field, className, lookup, partial) };

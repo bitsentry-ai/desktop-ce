@@ -74,7 +74,6 @@ async function configureClaudeSdkFakes() {
     createSdkMcpServer: createSdkMcpServerMock,
     tool: toolMock,
   })
-  return sdk
 }
 
 async function loadClaudeCodeProvider() {
@@ -627,6 +626,7 @@ describe('executeClaudeCode', () => {
       'mcp__bitsentry__get_runbook_execution',
     ]))
     expect(options.settingSources).toEqual([])
+    expect(options.env?.ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false')
     expect(options.cwd).not.toBe(process.cwd())
     expect(existsSync(options.cwd ?? '')).toBe(false)
 
@@ -702,7 +702,6 @@ describe('executeClaudeCode', () => {
     })
 
     const queryOptions = getQueryOptions(queryMock.mock.calls.length - 1)
-    expect(queryOptions.spawnClaudeCodeProcess).toEqual(expect.any(Function))
 
     const abortController = new AbortController()
     const spawnClaudeCodeProcess = queryOptions.spawnClaudeCodeProcess

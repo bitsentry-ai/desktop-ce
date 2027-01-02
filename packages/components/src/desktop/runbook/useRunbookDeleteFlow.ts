@@ -1,14 +1,9 @@
 import type { JsonInputObject } from '../../json.types'
 import { useCallback, useRef, useState } from "react";
 
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import { confirmsTitle } from "../../lib/mark-hidden-characters";
 import type { RunbookRecord } from "../../services/contracts";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
+import type { DesktopIpcInvoke } from "./types";
 
 type CaptureDesktopAnalyticsEvent = (
   event: string,

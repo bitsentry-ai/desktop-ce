@@ -4,9 +4,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { IntegrationResource } from "@bitsentry-ce/core/features/plugins";
+import type { ConnectorResource } from "@bitsentry-ce/core/features/connectors";
 import { BitsentryServicesProvider } from "@bitsentry-ce/components/services/context";
-import type { PluginsServicePort } from "@bitsentry-ce/components/services/contracts";
+import type { ConnectorsServicePort } from "@bitsentry-ce/components/services/contracts";
 import { TooltipProvider } from "@bitsentry-ce/components/ui/tooltip";
 import { installIncidentSessions } from "@bitsentry-ce/components/investigation/incidents/useIncidentAgentEvents";
 import { installRunbookExecutionEvents } from "@bitsentry-ce/components/runbook/executionEvents";
@@ -25,7 +25,7 @@ vi.spyOn(TopBarModule, "default").mockReturnValue(<></>);
 
 const INCIDENT_ID = "incident-1";
 
-const linkedTicket: IntegrationResource = {
+const linkedTicket: ConnectorResource = {
   threadId: INCIDENT_ID,
   connectionId: "11111111-1111-4111-8111-111111111111",
   connectionName: "Itop Bitsentry",
@@ -37,9 +37,9 @@ const linkedTicket: IntegrationResource = {
   observedAt: "2026-09-30T09:00:00.000Z",
 };
 
-const notUsed = () => Promise.reject(new Error("The incident page does not call this plugin method"));
+const notUsed = () => Promise.reject(new Error("The incident page does not call this connector method"));
 
-const plugins: PluginsServicePort = {
+const connectors: ConnectorsServicePort = {
   listResources: vi.fn(async () => [linkedTicket]),
   list: notUsed,
   get: notUsed,
@@ -52,20 +52,6 @@ const plugins: PluginsServicePort = {
   execute: notUsed,
 };
 
-function createStorage() {
-  const values = new Map<string, string>();
-  return {
-    clear: () => { values.clear(); },
-    getItem: (key: string) => values.get(key) ?? null,
-    key: (index: number) => [...values.keys()][index] ?? null,
-    get length() {
-      return values.size;
-    },
-    removeItem: (key: string) => values.delete(key),
-    setItem: (key: string, value: string) => values.set(key, value),
-  };
-}
-
 let stopSessions: (() => void) | undefined;
 let stopExecutionEvents: (() => void) | undefined;
 
@@ -76,7 +62,7 @@ function renderIncident() {
       getStatus: vi.fn(async () => null),
       onEvent: vi.fn(() => () => undefined),
     }),
-    plugins,
+    connectors,
   };
   const queryClient = new QueryClient();
   stopSessions = installIncidentSessions(services.agent, queryClient);
@@ -103,18 +89,15 @@ const isOpen = (label: string) => {
   return reachable;
 };
 const ARTIFACTS = "incidents.artifactsPanel.title";
-const INTEGRATIONS = "incidents.integrationRail.title";
+const CONNECTORS = "incidents.connectorRail.title";
 const artifactsButton = () => screen.findByRole("button", { name: /incidents\.artifactsPanel\.title/ });
-const sourcesButton = () => screen.findByRole("button", { name: /incidents\.integrationRail\.sources/ });
+const sourcesButton = () => screen.findByRole("button", { name: /incidents\.connectorRail\.sources/ });
 
 beforeEach(() => {
-  const storage = createStorage();
-  Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
-  storage.setItem("bitsentry_incidents", JSON.stringify([{
+  localStorage.setItem("bitsentry_incidents", JSON.stringify([{
     id: INCIDENT_ID, title: "Test incident", createdAt: "2026-09-28T00:00:00.000Z", prompt: "", state: "IDLE", archived: false,
   }]));
-  storage.setItem("bitsentry_results", JSON.stringify([{
+  localStorage.setItem("bitsentry_results", JSON.stringify([{
     id: "result-1", incidentThreadId: INCIDENT_ID, runbookId: "runbook-1", runbookTitle: "Check backend logs", status: "completed",
     startedAt: "2026-09-28T01:00:00.000Z", completedAt: "2026-09-28T01:00:00.000Z",
   }]));
@@ -179,15 +162,15 @@ describe("the side panels of a Desktop incident", () => {
     const results = await artifactsButton();
 
     fireEvent.click(sources);
-    expect(isOpen(INTEGRATIONS)).toBe(true);
+    expect(isOpen(CONNECTORS)).toBe(true);
     expect(isOpen(ARTIFACTS)).toBe(false);
 
     fireEvent.click(results);
     expect(isOpen(ARTIFACTS)).toBe(true);
-    expect(isOpen(INTEGRATIONS)).toBe(false);
+    expect(isOpen(CONNECTORS)).toBe(false);
 
     fireEvent.click(sources);
-    expect(isOpen(INTEGRATIONS)).toBe(true);
+    expect(isOpen(CONNECTORS)).toBe(true);
     expect(isOpen(ARTIFACTS)).toBe(false);
   });
 });

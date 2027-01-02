@@ -436,22 +436,21 @@ export function CitationChip({
     commentLabel = t("common.chat.citations.addComment");
   }
 
+  const handleOpenChange = (next: boolean) => {
+    // Closing by clicking away or on the pencil again keeps a changed comment.
+    if (next) {
+      draftRef.current = null;
+      updateDraft(null);
+      commentEditor?.onOpenChange(true);
+    } else if (settleDraft()) {
+      stopHighlightRef.current?.();
+      stopHighlightRef.current = null;
+      commentEditor?.onOpenChange(false);
+    }
+  };
+
   return (
-    <PopoverPrimitive.Root
-      open={open}
-      onOpenChange={(next) => {
-        // Closing by clicking away or on the pencil again keeps a changed comment.
-        if (next) {
-          draftRef.current = null;
-          updateDraft(null);
-          commentEditor?.onOpenChange(true);
-        } else if (settleDraft()) {
-          stopHighlightRef.current?.();
-          stopHighlightRef.current = null;
-          commentEditor?.onOpenChange(false);
-        }
-      }}
-    >
+    <PopoverPrimitive.Root open={open} onOpenChange={handleOpenChange}>
       <PopoverPrimitive.Anchor virtualRef={virtualAnchor} />
       {/* Like T3 Code's citation chip: brand ink, the label underlined on hover, small actions beside it. */}
       <span
@@ -481,17 +480,7 @@ export function CitationChip({
             aria-haspopup="dialog"
             aria-expanded={open}
             data-citation-comment-trigger="true"
-            onClick={() => {
-              if (!open) {
-                draftRef.current = null;
-                updateDraft(null);
-                commentEditor.onOpenChange(true);
-              } else if (settleDraft()) {
-                stopHighlightRef.current?.();
-                stopHighlightRef.current = null;
-                commentEditor.onOpenChange(false);
-              }
-            }}
+            onClick={() => { handleOpenChange(!open); }}
             className="ml-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm opacity-80 transition-colors hover:bg-[hsl(var(--brand-emphasis)/0.17)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <Pencil className="size-3" aria-hidden />

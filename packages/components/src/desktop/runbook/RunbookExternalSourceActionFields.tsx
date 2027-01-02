@@ -1,6 +1,7 @@
 import { cn } from "../../lib/utils";
 import {
   MISSING_SOURCE_SELECT_VALUE,
+  STEP_SELECT_CLASS,
   type RunbookActionTypeFieldsProps,
 } from "./RunbookActionFieldShared";
 
@@ -37,7 +38,7 @@ export function RunbookExternalSourceActionFields({
   return (
     <div className="space-y-3">
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.externalSource")}
         </label>
         <select
@@ -60,6 +61,7 @@ export function RunbookExternalSourceActionFields({
           disabled={errorSourcesLoading || errorSourceOptions.length === 0}
           className={cn(
             "w-full rounded-lg border bg-background px-3 py-2 text-xs outline-none transition-colors",
+            STEP_SELECT_CLASS,
             sourceSelectClass,
           )}
         >
@@ -82,7 +84,7 @@ export function RunbookExternalSourceActionFields({
         </p>
       </div>
       <div>
-        <label className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-foreground/60">
+        <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
           {t(actionMeta.external_source.fieldLabelKey)}
         </label>
         <input

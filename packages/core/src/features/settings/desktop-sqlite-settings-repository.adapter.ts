@@ -96,12 +96,6 @@ export class DesktopSqliteSettingsRepositoryAdapter
     }
   }
 
-  async removeByKeyPrefix(prefix: string): Promise<void> {
-    await this.db.setting.deleteMany({
-      where: { key: { startsWith: prefix } },
-    });
-  }
-
   private toDomain(record: unknown): SettingRecord {
     const row = settingRecordRowSchema.parse(record);
     return {

@@ -1,99 +1,23 @@
 import type { JsonObject } from "../../shared/json";
+import {
+  countLabel,
+  formatDate,
+  formatOptionalPair,
+  formatReturnedLine,
+  primitiveString,
+  pushLine,
+  toCount,
+  unknownRecord,
+} from "./external-source-query-format";
 import { DEFAULT_EXTERNAL_SOURCE_QUERY_LIMIT } from "./external-source-query.schemas";
+import { normalizeExceptionListEntries } from "./posthog-hogql";
 
 type PostHogIssueRecord = JsonObject;
 
-function unknownRecord(value: unknown): JsonObject | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-
-  return value as JsonObject;
-}
-
-function primitiveString(value: unknown): string | null {
-  if (typeof value === "string") {
-    const normalized = value.trim();
-    if (normalized !== "") return normalized;
-    return null;
-  }
-
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return null;
-}
-
-function normalizeExceptionListEntries(
-  exceptionList: unknown,
-): Array<JsonObject> {
-  const materialize = (value: unknown): Array<JsonObject> => {
-    if (Array.isArray(value)) {
-      return value.filter(
-        (item): item is JsonObject =>
-          unknownRecord(item) !== undefined,
-      );
-    }
-
-    const record = unknownRecord(value);
-    if (record !== undefined) {
-      if (Array.isArray(record.values)) {
-        return record.values.filter(
-          (item): item is JsonObject =>
-            unknownRecord(item) !== undefined,
-        );
-      }
-      return [record];
-    }
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (trimmed === "") return [];
-      try {
-        return materialize(JSON.parse(trimmed));
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  };
-
-  return materialize(exceptionList);
-}
-
-function formatDate(value: unknown): string | null {
-  const normalized = primitiveString(value);
-  if (normalized === null) return null;
-  const parsed = new Date(normalized);
-  if (Number.isFinite(parsed.getTime())) return parsed.toISOString();
-  return normalized;
-}
-
-function toCount(value: unknown): number | null {
-  const parsed = Number(value);
-  if (Number.isFinite(parsed)) return parsed;
-  return null;
-}
-
-function toTrimmedString(value: unknown): string | null {
-  return primitiveString(value);
-}
-
-function formatOptionalPair(
-  label: string,
-  left: string | null,
-  right: string | null,
-): string | null {
-  if (left !== null && right !== null) return `${label}: ${left} / ${right}`;
-  if (left !== null) return `${label}: ${left}`;
-  if (right !== null) return `${label}: ${right}`;
-  return null;
-}
-
 function formatIssueIdentifier(issue: PostHogIssueRecord): string {
-  const fingerprint = toTrimmedString(issue.fingerprint);
+  const fingerprint = primitiveString(issue.fingerprint);
   if (fingerprint !== null) return fingerprint;
-  const id = toTrimmedString(issue.id);
+  const id = primitiveString(issue.id);
   if (id !== null) return id;
   return "(unknown fingerprint)";
 }
@@ -104,9 +28,9 @@ function deriveTitleFromMetadata(issue: PostHogIssueRecord): string | null {
 
   const entries = normalizeExceptionListEntries(metadata.exception_list);
   for (const entry of entries) {
-    const exceptionType = toTrimmedString(entry.type);
+    const exceptionType = primitiveString(entry.type);
     const message =
-      toTrimmedString(entry.value) ?? toTrimmedString(entry.message);
+      primitiveString(entry.value) ?? primitiveString(entry.message);
     const title = titleFromExceptionParts(exceptionType, message);
     if (title !== null) return title;
   }
@@ -123,37 +47,15 @@ function titleFromExceptionParts(
   return message ?? exceptionType;
 }
 
-function formatReturnedLine(
-  issueCount: number,
-  hasMore: boolean,
-  limit: number,
-): string {
-  let suffix = "";
-  if (hasMore) {
-    suffix = ` (showing first ${String(limit)}; more available)`;
-  }
-
-  return `Returned: ${String(issueCount)} issue(s)${suffix}`;
-}
-
 function postHogIssueRecord(value: unknown): PostHogIssueRecord {
   return unknownRecord(value) ?? {};
 }
 
-function countLabel(value: number | null): string | null {
-  if (value === null) return null;
-  return String(value);
-}
-
-function pushLine(lines: string[], line: string | null): void {
-  if (line !== null) lines.push(line);
-}
-
 function issueTitle(issue: PostHogIssueRecord): string {
   return (
-    toTrimmedString(issue.title) ??
-    toTrimmedString(issue.exceptionType) ??
-    toTrimmedString(issue.message) ??
+    primitiveString(issue.title) ??
+    primitiveString(issue.exceptionType) ??
+    primitiveString(issue.message) ??
     deriveTitleFromMetadata(issue) ??
     "Untitled exception"
   );
@@ -171,16 +73,16 @@ function formatPostHogIssue(issue: PostHogIssueRecord, index: number): string {
     lines,
     formatOptionalPair(
       "Level / Status",
-      toTrimmedString(issue.level),
-      toTrimmedString(issue.status),
+      primitiveString(issue.level),
+      primitiveString(issue.status),
     ),
   );
   pushLine(
     lines,
     formatOptionalPair(
       "Project / Environment",
-      toTrimmedString(issue.projectIdentifier),
-      toTrimmedString(issue.environment),
+      primitiveString(issue.projectIdentifier),
+      primitiveString(issue.environment),
     ),
   );
   pushLine(

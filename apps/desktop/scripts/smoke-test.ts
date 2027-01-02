@@ -251,16 +251,7 @@ child.on("error", (error: Error) => {
 
 child.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
   if (settled) return;
-  const failures = collectFailures();
-  if (failures.length > 0) {
-    let message = "\nDesktop smoke test failed:";
-    for (const failure of failures) {
-      message += `\n - ${failure}`;
-    }
-    message += `\n\nFull output:\n${output}`;
-    finish(1, message);
-    return;
-  }
+  if (maybeFailFast()) return;
 
   const missingMarkers = requiredMarkers.filter((marker) => !observedMarkers.has(marker));
   if (missingMarkers.length > 0) {

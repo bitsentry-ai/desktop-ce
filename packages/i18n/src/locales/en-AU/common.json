@@ -1,4 +1,4 @@
 {
   "common.dataPolicySettingsSection.redactionMinimization": "Redaction & minimisation",
-  "common.tours.runbookCreation.description.parametersRemainRunSpecific.": "Use parameters for values that change on each run, such as host or trace id. Use global variables for shared values such as environment."
+  "common.tours.runbookCreation.description.parameters": "Use parameters for values that change on each run, such as host or trace id. Use global variables for shared values such as environment."
 }

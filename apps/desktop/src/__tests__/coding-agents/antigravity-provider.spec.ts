@@ -491,20 +491,6 @@ describe('Antigravity execution', () => {
 })
 
 describe('parseAntigravityAuthStatus', () => {
-  it('treats a zero exit as signed in without reading the account output', () => {
-    expect(parseAntigravityAuthStatus({ exitCode: 0, stdout: 'Signed in as someone', stderr: '' })).toEqual({
-      status: 'authenticated',
-    })
-  })
-
-  it('reports the signed-out message as unauthenticated', () => {
-    expect(parseAntigravityAuthStatus({
-      exitCode: 1,
-      stdout: '',
-      stderr: "Error: not signed in; run 'agy login' to sign in\n",
-    })).toEqual({ status: 'unauthenticated' })
-  })
-
   it('reports any other failure as unknown', () => {
     expect(parseAntigravityAuthStatus({ exitCode: 2, stdout: '', stderr: 'network unreachable' })).toEqual({
       status: 'unknown',

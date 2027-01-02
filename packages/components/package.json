@@ -1,6 +1,6 @@
 {
   "name": "@bitsentry-ce/components",
-  "version": "0.1.0-beta.1",
+  "version": "0.12.14",
   "private": true,
   "type": "module",
   "sideEffects": [
@@ -43,9 +43,9 @@
       "types": "./dist/hooks/*.d.ts",
       "default": "./dist/hooks/*.js"
     },
-    "./integrations/*": {
-      "types": "./dist/integrations/*.d.ts",
-      "default": "./dist/integrations/*.js"
+    "./connectors/*": {
+      "types": "./dist/connectors/*.d.ts",
+      "default": "./dist/connectors/*.js"
     },
     "./investigation/incidents/*": {
       "types": "./dist/investigation/incidents/*.d.ts",
@@ -98,14 +98,6 @@
     "./services/desktop-api": {
       "types": "./dist/services/desktop-api.d.ts",
       "default": "./dist/services/desktop-api.js"
-    },
-    "./services/desktop-bridge-contract": {
-      "types": "./dist/services/desktop-bridge-contract.d.ts",
-      "default": "./dist/services/desktop-bridge-contract.js"
-    },
-    "./services/desktop-ipc-client": {
-      "types": "./dist/services/desktop-ipc-client.d.ts",
-      "default": "./dist/services/desktop-ipc-client.js"
     },
     "./services/desktop-local-services": {
       "types": "./dist/services/desktop-local-services.d.ts",

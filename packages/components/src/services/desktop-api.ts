@@ -89,6 +89,8 @@ export type DesktopBitsentryApi = {
     /** Writes only the fields present; `archivedAt: null` unarchives. */
     saveThread: (thread: { id: string } & JsonObject) => Promise<{ ok: true }>;
     appendThreadMessages: (threadId: string, messages: unknown[]) => Promise<{ ok: true }>;
+    /** An outside MCP client started an incident, which has a title, or continued one. */
+    onChanged?: (callback: (change: { id: string; sessionId: string; title?: string }) => void) => () => void;
   };
   llm?: {
     getProviders: () => Promise<Record<string, DesktopSavedLlmProviderConfig>>;

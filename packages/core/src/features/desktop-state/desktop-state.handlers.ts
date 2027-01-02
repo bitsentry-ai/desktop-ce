@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { customerReportDisplayText } from '../plugins/customer-reports'
+import { customerReportDisplayText } from '../connectors/customer-reports'
 import type { CountArgs, CreateArgs, DbRow, DeleteManyArgs, FindManyArgs, FindUniqueArgs, UpsertArgs } from '../desktop/desktop-database-client'
 import type { JsonInputObject, JsonObject } from '../../shared/json'
 import { isJsonInputObject } from '../../shared/json'
@@ -76,6 +76,7 @@ export interface DesktopStateDatabase {
   $queryRawUnsafe<T = DbRow>(query: string): Promise<T[]>
   $executeRawUnsafe(query: string): Promise<null>
   $executeBatch(statements: BatchStatement[]): Promise<void>
+  $transaction<T>(operation: () => Promise<T>): Promise<T>
   $queryRawInWorker<T = DbRow>(query: string, ...parameters: (string | number)[]): Promise<T[]>
 }
 
@@ -110,7 +111,7 @@ export type IncidentChatMessage = JsonInputObject & { kind: 'user' | 'agent' }
 
 interface RunbookActionRecord {
   id: string
-  type: 'shell' | 'llm' | 'http' | 'external_source' | 'plugin'
+  type: 'shell' | 'llm' | 'http' | 'external_source' | 'connector'
   title: string
   command?: string
   prompt?: string
@@ -122,10 +123,10 @@ interface RunbookActionRecord {
   body?: string
   query?: string
   sourceId?: string
-  pluginId?: string
-  pluginActionId?: string
-  pluginInput?: string
-  pluginAuth?: string
+  connectorId?: string
+  connectorActionId?: string
+  connectorInput?: string
+  connectorAuth?: string
   logFilter?: LogFilterConfig
   parameters?: Array<{
     id: string
@@ -305,11 +306,7 @@ function normalizeRunbookHeaders(value: unknown): Array<{ key: string; value: st
     })
   }
 
-  if (headers.length > 0) {
-    return headers
-  }
-
-  return undefined
+  return headers.length > 0 ? headers : undefined
 }
 
 function normalizeRunbookParameter(raw: unknown): RunbookParameterRecord | null {
@@ -356,11 +353,7 @@ function normalizeRunbookParameters(
     }
   }
 
-  if (parameters.length > 0) {
-    return parameters
-  }
-
-  return undefined
+  return parameters.length > 0 ? parameters : undefined
 }
 
 function normalizeRunbookLogFilter(value: unknown): RunbookActionRecord['logFilter'] | undefined {
@@ -421,11 +414,7 @@ function normalizeChatMessage(raw: unknown): IncidentChatMessage | null {
 function normalizePreviewText(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
   const normalized = customerReportDisplayText(value).replace(/\s+/g, ' ').trim()
-  if (normalized.length > 0) {
-    return normalized
-  }
-
-  return null
+  return normalized.length > 0 ? normalized : null
 }
 
 function getIncidentPreviewFromMessages(messages: IncidentChatMessage[]): string | null {
@@ -479,11 +468,11 @@ function normalizeRunbookAction(raw: unknown): RunbookActionRecord | null {
     logFilter: normalizeRunbookLogFilter(item.logFilter),
     parameters: normalizeRunbookParameters(item.parameters),
   }
-  if (type === 'plugin') {
-    action.pluginId = asOptionalString(item.pluginId)
-    action.pluginActionId = asOptionalString(item.pluginActionId)
-    action.pluginInput = asOptionalString(item.pluginInput)
-    action.pluginAuth = asOptionalString(item.pluginAuth)
+  if (type === 'connector') {
+    action.connectorId = asOptionalString(item.connectorId)
+    action.connectorActionId = asOptionalString(item.connectorActionId)
+    action.connectorInput = asOptionalString(item.connectorInput)
+    action.connectorAuth = asOptionalString(item.connectorAuth)
   }
 
   return action
@@ -711,14 +700,14 @@ function addRunbookAction(
   if (runbookId.length === 0) return
 
   const list = actionsByRunbookId.get(runbookId) ?? []
-  const isPlugin = normalizeRunbookActionType(action.type) === 'plugin'
+  const isConnector = normalizeRunbookActionType(action.type) === 'connector'
   const runbookAction = normalizeRunbookAction({
     ...action,
     headers: safeJsonParse(action.headersJson, []),
     logFilter: action.logFilterJson,
     parameters: safeJsonParse(action.parametersJson, []),
-    ...(isPlugin && {
-      pluginId: action.sourceId, pluginActionId: action.query, pluginInput: action.body, pluginAuth: action.url,
+    ...(isConnector && {
+      connectorId: action.sourceId, connectorActionId: action.query, connectorInput: action.body, connectorAuth: action.url,
       sourceId: undefined, query: undefined, body: undefined, url: undefined,
     }),
   })
@@ -932,12 +921,14 @@ class DesktopStateStore {
    */
   private async replaceRunbooksForLegacyImport(runbooks: RunbookRecord[]): Promise<void> {
     const sealed = await Promise.all(runbooks.map((runbook) => this.withSealedLogins(runbook)))
-    await this.db.runbookAction.deleteMany({})
-    await this.db.runbook.deleteMany({})
+    await this.db.$transaction(async () => {
+      await this.db.runbookAction.deleteMany({})
+      await this.db.runbook.deleteMany({})
 
-    for (const runbook of sealed) {
-      await this.replaceRunbook(runbook)
-    }
+      for (const runbook of sealed) {
+        await this.replaceRunbook(runbook)
+      }
+    })
   }
 
   private async withSealedLogins(runbook: RunbookRecord): Promise<RunbookRecord> {
@@ -945,7 +936,7 @@ class DesktopStateStore {
       ...runbook,
       actions: await Promise.all(runbook.actions.map(async (action) => ({
         ...action,
-        pluginAuth: await sealLogin(this.db.secretVault, action.pluginAuth),
+        connectorAuth: await sealLogin(this.db.secretVault, action.connectorAuth),
       }))),
     }
   }
@@ -978,11 +969,13 @@ class DesktopStateStore {
         continue
       }
 
-      await this.replaceRunbook(await this.withSealedLogins(runbook))
+      const sealed = await this.withSealedLogins(runbook)
+      await this.db.$transaction(() => this.replaceRunbook(sealed))
       existingById.set(runbook.id, { updatedAt: runbook.updatedAt })
     }
   }
 
+  /** Run this in a transaction: a failure halfway would leave a runbook without some of its steps. */
   private async replaceRunbook(runbook: RunbookRecord): Promise<void> {
     const data = {
       id: runbook.id,

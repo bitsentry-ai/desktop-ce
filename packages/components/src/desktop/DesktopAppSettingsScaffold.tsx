@@ -9,6 +9,7 @@ import {
   LifeBuoy,
   Palette,
   Puzzle,
+  Server,
   ShieldCheck,
   SlidersHorizontal,
   SquareTerminal,
@@ -19,7 +20,9 @@ import { useTranslation } from "@bitsentry-ce/i18n";
 import DashboardLayout from "../layout/DashboardLayout";
 import { AppearanceSettingsSection } from "../settings/AppearanceSettingsSection";
 import { CodingAgentProvidersSection, type ProviderId as CodingAgentId } from "../settings/CodingAgentProvidersSection";
-import { PluginsSettingsSection } from "../settings/PluginsSettingsSection";
+import { ConnectorsSettingsSection } from "../settings/ConnectorsSettingsSection";
+import { McpAccessSettingsSection } from "../settings/McpAccessSettingsSection";
+import { McpServersSettingsSection } from "../settings/McpServersSettingsSection";
 import { GlobalVariablesSettingsSection } from "../settings/GlobalVariablesSettingsSection";
 import { TelemetrySection } from "../settings/TelemetrySection";
 import { UpdateSettingsSection } from "../settings/UpdateSettingsSection";
@@ -36,6 +39,7 @@ import { Button } from "../ui/button";
 import type { SettingsSectionLink } from "../layout/Navbar";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { getDesktopApi } from "../services/desktop-api";
+import { useOptionalBitsentryServices } from "../services/context";
 import { KeyboardShortcutsList, defaultNavigationCommands } from "../shortcuts";
 
 const noop = () => undefined;
@@ -51,7 +55,8 @@ type SettingsSectionMeta = { id: string; labelKey: string; icon: LucideIcon };
 
 const LEADING_SECTIONS: readonly SettingsSectionMeta[] = [
   { id: "appearance", labelKey: "navigation.navbar.appearance", icon: Palette },
-  { id: "plugins", labelKey: "navigation.navbar.plugins", icon: Puzzle },
+  { id: "connectors", labelKey: "navigation.navbar.installedConnectors", icon: Puzzle },
+  { id: "mcp-servers", labelKey: "settings.mcpServers.title", icon: Server },
   { id: "global-variables", labelKey: "navigation.navbar.globalVariables", icon: Braces },
   { id: "coding-agents", labelKey: "navigation.navbar.codingAgents", icon: SquareTerminal },
   { id: "shortcuts", labelKey: "common.shortcuts.title", icon: Keyboard },
@@ -158,6 +163,7 @@ export function DesktopAppSettingsScaffold({
 }: DesktopAppSettingsScaffoldProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const { mcpServers, mcpAccess } = useOptionalBitsentryServices() ?? {};
   const location = useLocation();
   const navigate = useNavigate();
   const [isResetDialogOpen, setIsResetDialogOpen] = useState(false);
@@ -165,8 +171,10 @@ export function DesktopAppSettingsScaffold({
   const [isResettingDatabase, setIsResettingDatabase] = useState(false);
 
   const extraSections = appSettingsExtraSections ?? [];
+  const leadingSections =
+    mcpServers === undefined ? LEADING_SECTIONS.filter((section) => section.id !== "mcp-servers") : LEADING_SECTIONS;
   const sections: SettingsSectionMeta[] = [
-    ...LEADING_SECTIONS,
+    ...leadingSections,
     ...extraSections.map((section) => ({
       id: section.hash,
       labelKey: section.labelKey,
@@ -206,11 +214,11 @@ export function DesktopAppSettingsScaffold({
           description={t("settings.appSettings.themeLanguageAndConnectionStatus")}
         />
         <AppearanceSettingsSection
-          extraRows={<UpdateSettingsSection mode="row" scrollOnMount={targetId === "updates"} />}
+          extraRows={<UpdateSettingsSection scrollOnMount={targetId === "updates"} />}
         />
       </section>,
     ],
-    ["plugins", <PluginsSettingsSection id="plugins" />],
+    ["connectors", <ConnectorsSettingsSection id="connectors" />],
     ["global-variables", <GlobalVariablesSettingsSection id="global-variables" pageTitle />],
     [
       "coding-agents",
@@ -269,6 +277,19 @@ export function DesktopAppSettingsScaffold({
       </section>,
     ],
   ]);
+  if (mcpServers !== undefined) {
+    sectionContent.set(
+      "mcp-servers",
+      <div className="space-y-8">
+        <McpServersSettingsSection
+          id="mcp-servers"
+          client={mcpServers}
+          onOpenExternalUrl={(url) => { window.open(url, "_blank", "noopener,noreferrer"); }}
+        />
+        {mcpAccess && <McpAccessSettingsSection client={mcpAccess} />}
+      </div>,
+    );
+  }
   for (const section of extraSections) {
     sectionContent.set(section.hash, <div className="space-y-8">{additionalSections}</div>);
   }
@@ -280,7 +301,7 @@ export function DesktopAppSettingsScaffold({
   }));
 
   return (
-    <DashboardLayout appSettingsExtraSections={appSettingsExtraSections} mainClassName="px-4 pt-4 md:px-6">
+    <DashboardLayout mainClassName="px-4 pt-4 md:px-6">
       <div className="flex scroll-mt-3 flex-col gap-6 min-[900px]:flex-row min-[900px]:gap-8">
         <SettingsSectionNav
           items={navItems}

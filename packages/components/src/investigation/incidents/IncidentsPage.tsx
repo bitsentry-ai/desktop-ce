@@ -1,8 +1,8 @@
-import IncidentIntegrationsRail, {
-  IntegrationsRailTriggers,
-  useDesktopIntegrationPorts,
-  useIntegrationsRailState,
-} from "../IncidentIntegrationsRail";
+import IncidentConnectorsRail, {
+  ConnectorsRailTriggers,
+  useDesktopConnectorPorts,
+  useConnectorsRailState,
+} from "../IncidentConnectorsRail";
 import {
   type ReactNode,
   type ComponentType,
@@ -17,9 +17,9 @@ import { hasWaitingAgentIndicator } from "../../chat/ChatBubble";
 import { countIncidentArtifacts } from "../IncidentArtifactsRail";
 import IncidentArtifactsDrawer from "../IncidentArtifactsDrawer";
 import { useIncidentArtifactsData } from "../IncidentArtifactsPanel";
-import { useArtifactsDrawerState } from "../use-artifacts-drawer-state";
+import { useArtifactsDrawerState } from "../artifacts-panel-state";
 import {
-  ShieldAlert,
+  MessageSquare,
   SquarePen,
   ArrowDown,
   X,
@@ -62,11 +62,8 @@ import {
   resolveIncidentTitle,
   sendIncidentAgentMessage,
 } from "./incidentAgentRequest";
-import {
-  EditableTitle,
-  PageShell,
-  StatusPill,
-} from "./IncidentChrome";
+import { EditableTitle } from "./EditableTitle";
+import { PageShell, StatusPill } from "./IncidentChrome";
 import { shortRelativeTime } from "../../page/short-relative-time";
 import {
   captureIncidentException,
@@ -82,7 +79,8 @@ import {
   saveProviderLock,
 } from "./incidentStorage";
 import { IncidentComposer } from "./IncidentComposer";
-import { RunbookRunApproval } from "./RunbookRunApproval";
+import { hasRunbookRunApproval, RunbookRunApproval } from "./RunbookRunApproval";
+import { hasMcpToolApproval, McpToolApproval } from "./McpToolApproval";
 import { ComposerBlockedNotice } from "../../chat/ComposerBlockedNotice";
 import { ResponseStalledBadge } from "../../chat/ResponseStalledBadge";
 import { stopThread, TurnStopContext, useIsStopping } from "../../chat/turnStop";
@@ -170,6 +168,54 @@ function IncidentCreatedAgo({ createdAt }: { createdAt: string }) {
   return shortRelativeTime(createdAt, t, now);
 }
 
+function waitsForApproval({
+  state,
+  isArchivedIncident,
+  message,
+  agent,
+}: {
+  state: AgentSessionState;
+  isArchivedIncident: boolean;
+  message: ChatMessage | undefined;
+  agent: ReturnType<typeof useAgentService>;
+}): boolean {
+  if (state === "RUNNING" || isArchivedIncident) return false;
+  return hasRunbookRunApproval(message) || (agent.decideMcpToolCall !== undefined && hasMcpToolApproval(message));
+}
+
+function IncidentPendingApprovals({
+  activeIncident,
+  isArchivedIncident,
+  message,
+  onApprovalDecided,
+  agent,
+}: {
+  activeIncident: { state: string } | null;
+  isArchivedIncident: boolean;
+  message: ChatMessage | undefined;
+  onApprovalDecided: (text: string) => void;
+  agent: ReturnType<typeof useAgentService>;
+}) {
+  if (activeIncident === null || activeIncident.state === "RUNNING" || isArchivedIncident) {
+    return null;
+  }
+  const decideMcpToolCall = agent.decideMcpToolCall;
+  const mcpKey = message?.id === undefined ? "mcp" : `mcp:${message.id}`;
+  return (
+    <>
+      <RunbookRunApproval key={message?.id} message={message} onDecided={onApprovalDecided} />
+      {decideMcpToolCall !== undefined && (
+        <McpToolApproval
+          key={mcpKey}
+          message={message}
+          onDecide={(decision) => decideMcpToolCall(decision)}
+          onDecided={onApprovalDecided}
+        />
+      )}
+    </>
+  );
+}
+
 export default function IncidentsPage({
   MessageListComponent = IncidentMessageList,
 }: {
@@ -208,7 +254,7 @@ export default function IncidentsPage({
   } = useIncidentProviderSelection(activeId);
   const sessionTokenUsage = useIncidentSessionStore((state) => selectIncidentTokenUsage(state.tokenUsage, activeId));
   const applySnapshotToIncident = useIncidentSessionStore((state) => state.applySnapshot);
-  const integrationPorts = useDesktopIntegrationPorts();
+  const connectorPorts = useDesktopConnectorPorts();
 
   // The id of the incident whose reader has scrolled up from the newest message, if any.
   const [scrolledUpIncidentId, setScrolledUpIncidentId] = useState<string | null>(null);
@@ -349,6 +395,12 @@ export default function IncidentsPage({
     setComposerImages(images);
   };
 
+  const llmSelection = (providerKey: ModelCatalogProviderKey): IncidentLlmSelection => ({
+    providerKey,
+    model: selectedModelId,
+    ...(selectedModelCapability?.supportsThinking === true && { thinkingEnabled }),
+  });
+
   /**
    * Sends the composer text, or `intakeText`: an answer to a customer report question, which leaves the engineer's
    * own draft and attachments in the composer.
@@ -374,9 +426,7 @@ export default function IncidentsPage({
     setComposerUnlessIntake(activeId, fromIntake, "", []);
 
     // Persist provider, model, and access level for this thread.
-    if (selectedProviderKey !== null) {
-      saveProviderLock(activeId, selectedProviderKey, selectedModelId, options?.accessLevel ?? selectedAccessLevel);
-    }
+    saveProviderLock(activeId, selectedProviderKey, selectedModelId, options?.accessLevel ?? selectedAccessLevel);
 
     // The preview follows the user's prompt now, and the agent's reply once the turn settles.
     useIncidentListStore.getState().patch(activeId, {
@@ -386,13 +436,7 @@ export default function IncidentsPage({
       ...(preview !== null && { lastMessagePreview: preview }),
     });
 
-    const llm: IncidentLlmSelection = {
-      providerKey: selectedProviderKey,
-      model: selectedModelId,
-    };
-    if (selectedModelCapability?.supportsThinking === true) {
-      llm.thinkingEnabled = thinkingEnabled;
-    }
+    const llm = llmSelection(selectedProviderKey);
     const sendInput = {
       continueSession: shouldContinueSession,
       text,
@@ -497,13 +541,7 @@ export default function IncidentsPage({
     const outgoingImages = composerImages;
     const delivery = options?.delivery ?? "queue";
     setComposerUnlessIntake(incidentId, false, "", []);
-    const llm: IncidentLlmSelection = {
-      providerKey: selectedProviderKey,
-      model: selectedModelId,
-    };
-    if (selectedModelCapability?.supportsThinking === true) {
-      llm.thinkingEnabled = thinkingEnabled;
-    }
+    const llm = llmSelection(selectedProviderKey);
     // Lives outside the try so the React Compiler can lower its conditionals.
     const handleQueueFailure = (err: unknown) => {
       // Nothing was queued: give the engineer their message back.
@@ -593,11 +631,11 @@ export default function IncidentsPage({
     turnRunning: incidentState === "RUNNING",
   });
   const artifactsOpen = artifactsPanel.open;
-  const integrationsRail = useIntegrationsRailState({
+  const connectorsRail = useConnectorsRailState({
     incidentId: activeId,
     runbookRailOpen: artifactsOpen,
     closeRunbookRail: artifactsPanel.close,
-    ...integrationPorts,
+    ...connectorPorts,
   });
 
   // ── Thread status for UI state machine ────────────────────────────────────────
@@ -631,7 +669,7 @@ export default function IncidentsPage({
     !hasConfiguredProvider;
   const isActiveProcessing = threadStatus === "streaming";
   const customerReportIntake = useCustomerReportIntake({
-    client: integrationPorts.customerReportIntake,
+    client: connectorPorts.customerReportIntake,
     threadId: activeIncident === null || isArchivedIncident ? null : activeId,
     busy: isActiveProcessing || activeIncident?.state === "RUNNING",
     send: (text) => handleSend({ accessLevel: selectedAccessLevel }, text),
@@ -650,7 +688,7 @@ export default function IncidentsPage({
   const topBarActions = (
     <>
       {activeIncident !== null && (
-        <IntegrationsRailTriggers state={integrationsRail} />
+        <ConnectorsRailTriggers state={connectorsRail} />
       )}
       {activeIncident !== null && artifactCount > 0 && (
         <Tooltip>
@@ -786,7 +824,7 @@ export default function IncidentsPage({
             {visibleIncidents.length === 0 && loadFailure === null && (
               <EmptyState
                 className="py-20"
-                icon={ShieldAlert}
+                icon={MessageSquare}
                 title={t("common.incidents.emptyTitle")}
                 description={t("common.incidents.emptyDescription")}
                 action={
@@ -807,7 +845,7 @@ export default function IncidentsPage({
                   if (isHistoryContext) {
                     incidentHref = `/incidents?view=history&id=${inc.id}`;
                   }
-                  let IncidentIcon = ShieldAlert;
+                  let IncidentIcon = MessageSquare;
                   if (inc.archived === true) {
                     IncidentIcon = Archive;
                   }
@@ -883,6 +921,7 @@ export default function IncidentsPage({
   // ── Chat view ─────────────────────────────────────────────────────────────
   const messagesTopSpacerClass = isArchivedIncident ? "h-28" : "h-6";
   const lastMessage: ChatMessage | undefined = rawMessages[rawMessages.length - 1];
+  const needsApproval = waitsForApproval({ state: incidentState, isArchivedIncident, message: lastMessage, agent });
   const showScrollIndicator =
     scrolledUpIncidentId !== null && scrolledUpIncidentId === activeId && rawMessages.length > 0;
 
@@ -890,7 +929,7 @@ export default function IncidentsPage({
     <CitationRevealContext.Provider value={revealCitation}>
     <PageShell>
       <div className="relative flex flex-1 flex-col overflow-hidden">
-      <div inert={artifactsOpen || integrationsRail.open} className="flex min-h-0 flex-1 flex-col">
+      <div inert={artifactsOpen || connectorsRail.open} className="flex min-h-0 flex-1 flex-col">
         {/* Top bar */}
         {/* Below 640px the title takes the first row, up to two lines, and the status and actions move below it. */}
         <div className="bs-page-header flex min-h-[3.25rem] shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-4 py-2 sm:flex-nowrap">
@@ -910,7 +949,7 @@ export default function IncidentsPage({
                 <div className="flex items-center" title={t("common.incidentDetail.incidentStatus")}>
                   <div data-tour="incidents-status">
                     <ResponseStalledBadge messages={rawMessages}>
-                      <StatusPill state={incidentState} interrupted={isLastAgentTurnInterrupted(rawMessages)} scoped />
+                      <StatusPill state={incidentState} interrupted={isLastAgentTurnInterrupted(rawMessages)} scoped needsInput={needsApproval} />
                     </ResponseStalledBadge>
                   </div>
                 </div>
@@ -930,7 +969,7 @@ export default function IncidentsPage({
                 {activeIncident === null && loadFailure}
                 {activeIncident === null && loadFailure === null && (
                   <div className="page-enter flex h-full flex-col items-center justify-center gap-3 px-6 pb-6 pt-6 text-center text-muted-foreground">
-                    <ShieldAlert size={36} className="opacity-25" />
+                    <MessageSquare size={36} className="opacity-25" />
                     <p className="text-sm">
                       {t("common.incidents.createOrOpenAnIncident")}
                     </p>
@@ -997,13 +1036,13 @@ export default function IncidentsPage({
               )}
             </div>
 
-            {activeIncident !== null && activeIncident.state !== "RUNNING" && !isArchivedIncident && (
-              <RunbookRunApproval
-                key={lastMessage?.id}
-                message={lastMessage}
-                onDecided={(text) => { void handleSend({ accessLevel: selectedAccessLevel }, text); }}
-              />
-            )}
+            <IncidentPendingApprovals
+              activeIncident={activeIncident}
+              isArchivedIncident={isArchivedIncident}
+              message={lastMessage}
+              onApprovalDecided={(text) => { void handleSend({ accessLevel: selectedAccessLevel }, text); }}
+              agent={agent}
+            />
 
             {/* Composer */}
             {activeIncident !== null && (
@@ -1063,27 +1102,25 @@ export default function IncidentsPage({
           threadId={activeIncident.id}
           disabled={isArchivedIncident}
           isOpen={artifactsOpen}
-          filter={artifactsPanel.filter}
-          onFilterChange={artifactsPanel.setFilter}
           onClose={artifactsPanel.close}
           data={artifactsData}
           onRevisionRequested={(text) => { useIncidentDraftStore.getState().setDraft(activeId, text); }}
         />
       )}
       {activeIncident !== null &&
-        (integrationPorts.resources !== undefined ||
-          integrationPorts.operations !== undefined) && (
-        <IncidentIntegrationsRail
+        (connectorPorts.resources !== undefined ||
+          connectorPorts.operations !== undefined) && (
+        <IncidentConnectorsRail
           key={`sources:${activeIncident.id}`}
           threadId={activeIncident.id}
           disabled={isArchivedIncident}
-          isOpen={integrationsRail.open}
-          view={integrationsRail.view}
-          onViewChange={integrationsRail.setView}
-          onClose={integrationsRail.close}
-          resources={integrationPorts.resources}
-          operations={integrationPorts.operations}
-          data={integrationsRail.data}
+          isOpen={connectorsRail.open}
+          view={connectorsRail.view}
+          onViewChange={connectorsRail.setView}
+          onClose={connectorsRail.close}
+          resources={connectorPorts.resources}
+          operations={connectorPorts.operations}
+          data={connectorsRail.data}
         />
       )}
       </div>

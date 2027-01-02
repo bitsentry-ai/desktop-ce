@@ -4,14 +4,6 @@ type AfterPackModule = {
   runAfterPack: (context: unknown, desktopDir: string) => Promise<void>
 }
 
-function getFirstArgument(args: string[]): string | undefined {
-  if (args.length === 0) {
-    return undefined
-  }
-
-  return args[0]
-}
-
 async function main(): Promise<void> {
   const { runAfterPack } = require(
     path.resolve(
@@ -19,7 +11,7 @@ async function main(): Promise<void> {
       '../../../../packages/desktop-cli/dist/packaging/after-pack.js',
     ),
   ) as AfterPackModule
-  const rawContext = getFirstArgument(process.argv.slice(2))
+  const rawContext = process.argv[2]
   if (rawContext === undefined || rawContext.length === 0) {
     throw new Error('Missing afterPack context payload path.')
   }

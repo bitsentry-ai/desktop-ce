@@ -100,10 +100,6 @@ export function assertAllowedPostHogBaseUrl(
   assertHttpsPostHogUrl(parsed);
 
   const host = normalizeHost(parsed.host);
-  if (host.length === 0) {
-    throw new Error(`Invalid PostHog base URL: "${normalized}"`);
-  }
-
   const extra = normalizeExtraAllowedHosts(options.extraAllowedHosts);
   if (!POSTHOG_BUILTIN_ALLOWED_HOSTS.has(host) && !extra.has(host)) {
     throw new Error(

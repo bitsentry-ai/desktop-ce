@@ -5,7 +5,7 @@
  * Desktop and other consumers should import icons from here for consistency.
  *
  * Usage:
- *   import { Check, RefreshCw, FileText, Share2 } from '@bitsentry-ce/components/icons'
+ *   import { Check, RefreshCw, FileText } from '@bitsentry-ce/components/icons'
  *
  * NOTE: Keep this list minimal - only add icons that are actually used.
  */
@@ -30,10 +30,7 @@ export {
 } from "lucide-react";
 export {
   Clock,
-  Calendar,
-  Mail,
   Globe,
-  MapPin,
   Server,
   Shield,
   Database,
@@ -57,17 +54,8 @@ export {
   BookOpen,
   MoreHorizontal,
 } from "lucide-react";
-export { Terminal, Grid, Ticket, User, Settings, LogOut } from "lucide-react";
-export {
-  FileText,
-  Share2,
-  BarChart3,
-  PlayCircle,
-  Play,
-  Pause,
-  FileClock,
-} from "lucide-react";
-export { FileBarChart, Smartphone } from "lucide-react";
+export { Terminal, Ticket, User, Settings, LogOut } from "lucide-react";
+export { FileText, BarChart3, Play } from "lucide-react";
 export { ShieldAlert, SquarePen, Bot } from "lucide-react";
 export { History, Activity } from "lucide-react";
 export { GripVertical } from "lucide-react";

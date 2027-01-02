@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
+import { readJsonIfExists, writeJson } from "./shared.mjs";
 
 const __filename = url.fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,8 +126,8 @@ async function main() {
 async function translateNamespace(client, locale, namespace) {
   const sourcePath = path.join(LOCALES_DIR, SOURCE_LOCALE, `${namespace}.json`);
   const targetPath = path.join(LOCALES_DIR, locale, `${namespace}.json`);
-  const source = readJson(sourcePath);
-  const existing = readJson(targetPath);
+  const source = readJsonIfExists(sourcePath);
+  const existing = readJsonIfExists(targetPath);
 
   const sourceKeys = Object.keys(source);
   const todoKeys = FORCE
@@ -308,28 +309,11 @@ function listNamespaces(dir) {
     .map((d) => d.name.replace(/\.json$/, ""));
 }
 
-function readJson(p) {
-  try {
-    const raw = fs.readFileSync(p, "utf8");
-    return JSON.parse(raw || "{}");
-  } catch {
-    return {};
-  }
-}
-
-function writeJson(p, obj) {
-  const sorted = {};
-  for (const k of Object.keys(obj).sort()) sorted[k] = obj[k];
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(sorted, null, 2) + "\n", "utf8");
-}
-
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--apply") out.apply = true;
-    else if (a === "--dry") out.dry = true;
     else if (a === "--force") out.force = true;
     else if (a === "--locale") (out.locales ??= []).push(argv[++i]);
     else if (a === "--namespace") (out.namespaces ??= []).push(argv[++i]);

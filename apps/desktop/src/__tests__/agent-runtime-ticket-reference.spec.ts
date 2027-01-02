@@ -2,7 +2,7 @@ import type { JsonObject } from "@bitsentry-ce/core/shared/json";
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import path from 'path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   AgentRuntimeService,
@@ -10,11 +10,11 @@ import {
 } from '../main/features/agent-runtime/services/agent-runtime.service'
 import {
   itopTicketMappingSchema,
-  type DesktopPluginRuntimeService,
-  type DesktopPluginStoredAuthRecord,
-  type DesktopPluginStoredAuthStore,
-} from '@bitsentry-ce/core/features/plugins'
-import { createDesktopNodePluginRuntimeService } from '@bitsentry-ce/core/features/plugins/node'
+  type DesktopConnectorRuntimeService,
+  type DesktopConnectorStoredAuthRecord,
+  type DesktopConnectorStoredAuthStore,
+} from '@bitsentry-ce/core/features/connectors'
+import { createDesktopNodeConnectorRuntimeService } from '@bitsentry-ce/core/features/connectors/node'
 import { createAgentRuntimeRunbookGateway } from "./helpers/createAgentRuntimeRunbookGateway"
 
 type LlmChatRequest = Parameters<AgentRuntimeLlmAdapter['chatWithTools']>[0]
@@ -29,7 +29,7 @@ const fields = (...keys) => keys.map((key) => ({ key, label: key, type: ['id', '
 const ticket = { ref: 'R-000013', title: 'Disk full', status: 'new', team_id: 0, agent_id: 0, request_type: 'incident' }
 const objects = (outputFields) => ({ code: 0, objects: { 'UserRequest::12': { code: 0, class: 'UserRequest', key: '12',
   fields: outputFields === '*' || outputFields === undefined ? ticket : Object.fromEntries(String(outputFields).split(',').map((name) => [name, ticket[name]])) } } })
-exports.plugin = {
+exports.connector = {
   id: 'itop', name: 'iTop', version: '1.0.0', description: 'Tickets fixture.', auth: { fields: [] },
   actions: [
     { id: 'get_object', title: 'Read', description: 'Read', riskLevel: 'read', fields: fields('class', 'id', 'outputFields'),
@@ -49,8 +49,8 @@ const mapping = itopTicketMappingSchema.parse({
   stimuli: { assign: { stimulus: 'ev_assign', from: ['new'] } },
 })
 
-function createMemoryAuthStore(): DesktopPluginStoredAuthStore {
-  const records = new Map<string, DesktopPluginStoredAuthRecord>()
+function createMemoryAuthStore(): DesktopConnectorStoredAuthStore {
+  const records = new Map<string, DesktopConnectorStoredAuthRecord>()
   return {
     get: async (id) => records.get(id) ?? {},
     set: async (id, values) => { records.set(id, values); return values },
@@ -58,10 +58,10 @@ function createMemoryAuthStore(): DesktopPluginStoredAuthStore {
   }
 }
 
-function createRuntime(llmAdapter: AgentRuntimeLlmAdapter, pluginRuntime: DesktopPluginRuntimeService): AgentRuntimeService {
+function createRuntime(llmAdapter: AgentRuntimeLlmAdapter, connectorRuntime: DesktopConnectorRuntimeService): AgentRuntimeService {
   return new AgentRuntimeService(
     () => null, llmAdapter, createAgentRuntimeRunbookGateway(),
-    undefined, undefined, undefined, pluginRuntime,
+    undefined, undefined, undefined, connectorRuntime,
   )
 }
 
@@ -87,15 +87,6 @@ function toolResult(llmAdapter: RecordingLlmAdapter): string {
   return typeof content === 'string' ? content : JSON.stringify(content)
 }
 
-async function waitFor(predicate: () => boolean): Promise<void> {
-  const timeoutAt = Date.now() + 5_000
-  while (Date.now() < timeoutAt) {
-    if (predicate()) return
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  throw new Error('Timed out waiting for agent runtime')
-}
-
 const tempRoots: string[] = []
 const originalItopAllowlist = process.env.ITOP_ALLOWED_BASE_URLS
 afterEach(async () => {
@@ -109,50 +100,50 @@ async function setup() {
   process.env.ITOP_ALLOWED_BASE_URLS = 'https://itop.example'
   const root = await mkdtemp(path.join(tmpdir(), 'bitsentry-ticket-reference-'))
   tempRoots.push(root)
-  const pluginRuntime = createDesktopNodePluginRuntimeService([path.join(root, 'plugins')], createMemoryAuthStore())
-  await pluginRuntime.installFromArtifact({ artifactBase64: itopArtifact })
-  await pluginRuntime.saveIntegrationConnection({
-    id: connectionId, name: 'Itop Bitsentry', pluginId: 'itop', enabled: true, ticketMapping: mapping,
+  const connectorRuntime = createDesktopNodeConnectorRuntimeService([path.join(root, 'connectors')], createMemoryAuthStore())
+  await connectorRuntime.installFromArtifact({ artifactBase64: itopArtifact })
+  await connectorRuntime.saveConnectorConnection({
+    id: connectionId, name: 'Itop Bitsentry', connectorId: 'itop', enabled: true, ticketMapping: mapping,
     auth: { baseUrl: 'https://itop.example', authToken: 'token' },
   })
   /** Each conversation turn is a brand-new runtime and session: nothing but the stored resources carries over. */
   const turn = async (args: JsonObject) => {
     const llmAdapter = ticketTurn(args)
-    const service = createRuntime(llmAdapter, pluginRuntime)
+    const service = createRuntime(llmAdapter, connectorRuntime)
     const sessionId = await service.start({ prompt: 'Continue.', llm: { providerKey: 'anthropic', model: 'model-a' }, incidentThreadId: threadId })
-    await waitFor(() => service.getStatus(sessionId).state === 'COMPLETED')
+    await vi.waitUntil(() => service.getStatus(sessionId).state === 'COMPLETED', 5_000)
     return toolResult(llmAdapter)
   }
-  return { pluginRuntime, turn }
+  return { connectorRuntime, turn }
 }
 
 describe('following up on a ticket by its reference after a reload', () => {
   it('assigns the ticket that was read earlier, on the same connection, and keeps its card intact', async () => {
-    const { pluginRuntime, turn } = await setup()
+    const { connectorRuntime, turn } = await setup()
 
     await turn({ operation: 'read', ticketId: 'R-000013' })
-    const [card] = await pluginRuntime.getIntegrationResources().list(threadId)
+    const [card] = await connectorRuntime.getConnectorResources().list(threadId)
     expect(card).toMatchObject({ externalId: '12', connectionId, title: 'Disk full', state: { ref: 'R-000013', status: 'new' } })
 
     const assigned = await turn({ operation: 'assign', ticketId: 'R-000013', fields: { agent: 14, team: 39, request_type: 'incident' } })
 
     expect(assigned).not.toContain('CLARIFICATION_REQUIRED')
-    const proposals = await pluginRuntime.getIntegrationOperations().list(threadId)
+    const proposals = await connectorRuntime.getConnectorOperations().list(threadId)
     expect(proposals).toHaveLength(1)
     expect(proposals[0]).toMatchObject({
       status: 'proposed', connectionId, actionId: 'apply_stimulus', ticketOperation: 'assign',
       input: { class: 'UserRequest', id: 12, stimulus: 'ev_assign' },
     })
     // The proposal did not write, and the status pre-check did not replace the full card with a status-only one.
-    expect(await pluginRuntime.getIntegrationResources().list(threadId)).toEqual([card])
+    expect(await connectorRuntime.getConnectorResources().list(threadId)).toEqual([card])
   })
 
   it('asks for clarification, and creates no proposal, when nothing was linked for that reference', async () => {
-    const { pluginRuntime, turn } = await setup()
+    const { connectorRuntime, turn } = await setup()
 
     const assigned = await turn({ operation: 'assign', ticketId: 'R-000013', fields: { agent: 14 } })
 
     expect(assigned).toContain('CLARIFICATION_REQUIRED')
-    expect(await pluginRuntime.getIntegrationOperations().list(threadId)).toEqual([])
+    expect(await connectorRuntime.getConnectorOperations().list(threadId)).toEqual([])
   })
 })

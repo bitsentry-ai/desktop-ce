@@ -9,6 +9,7 @@ import {
   resolveSupportedLocale,
   type SupportedLocale,
 } from "./config";
+import { resolveInitialLocale } from "./installI18n";
 import { ensureLocaleResources } from "./instance";
 
 export { useTranslationBase as useTranslation };
@@ -97,17 +98,5 @@ export function useLocale(): UseLocaleResult {
 
 export function getCurrentLocale(): SupportedLocale {
   if (typeof window === "undefined") return DEFAULT_LOCALE;
-  try {
-    const stored = resolveSupportedLocale(
-      window.localStorage.getItem(LOCALE_STORAGE_KEY),
-    );
-    if (stored !== null) return stored;
-  } catch {
-    /* ignore storage errors */
-  }
-  if (typeof navigator !== "undefined") {
-    const detected = resolveSupportedLocale(navigator.language);
-    if (detected !== null) return detected;
-  }
-  return DEFAULT_LOCALE;
+  return resolveInitialLocale(undefined, true);
 }

@@ -17,7 +17,6 @@ import {
   agentToolCallSchema,
   type AgentToolCall,
   type AgentToolProtocol,
-  type AgentToolResultEnvelope,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
 import { answerCutError, asRecord } from '@bitsentry-ce/agent-providers'
@@ -67,10 +66,11 @@ export type RawAgentLlmSettingsStore = {
   }
 }
 
-export function createAgentLlmSettingsStore(
+export function createDesktopAgentLlmAdapter(
   store: RawAgentLlmSettingsStore,
-): AgentLlmSettingsStore {
-  return {
+  llmProviderCredentialsStore?: AgentLlmCredentialsStore,
+): AgentLlmAdapterService {
+  const settingsStore: AgentLlmSettingsStore = {
     setting: {
       async findUnique(args) {
         const row = await store.setting.findUnique(args)
@@ -79,13 +79,7 @@ export function createAgentLlmSettingsStore(
       },
     },
   }
-}
-
-export function createDesktopAgentLlmAdapter(
-  store: RawAgentLlmSettingsStore,
-  llmProviderCredentialsStore?: AgentLlmCredentialsStore,
-): AgentLlmAdapterService {
-  return new AgentLlmAdapterService(createAgentLlmSettingsStore(store), llmProviderCredentialsStore)
+  return new AgentLlmAdapterService(settingsStore, llmProviderCredentialsStore)
 }
 
 export type AgentLlmCredentialsStore = {
@@ -140,7 +134,8 @@ export interface ChatMessage {
   content: string | ChatContentPart[]
   toolCallId?: string
   toolCalls?: ToolCall[]
-  toolResult?: AgentToolResultEnvelope
+  /** A tool result that arrived after its turn ended, so no agent has seen it yet. */
+  arrivedAfterTurn?: boolean
 }
 
 /**
@@ -432,7 +427,6 @@ function createNativeToolCall(value: unknown, providerLabel: string): ToolCall |
 }
 
 interface SseEvent {
-  event?: string
   data: string
 }
 
@@ -492,14 +486,9 @@ type OpenAiResponsesPayload = {
 }
 
 function parseSseEvent(rawEvent: string): SseEvent | null {
-  const dataLines: string[] = []
-  let event: string | undefined
-  for (const line of rawEvent.split('\n')) {
-    if (line.length === 0 || line.startsWith(':')) continue
-    if (line.startsWith('event:')) event = line.slice(6).trim()
-    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
-  }
-  return dataLines.length === 0 ? null : { event, data: dataLines.join('\n') }
+  const dataLines = rawEvent.split('\n').filter((line) => line.startsWith('data:'))
+  if (dataLines.length === 0) return null
+  return { data: dataLines.map((line) => line.slice(5).trimStart()).join('\n') }
 }
 
 async function* iterateSseEvents(stream: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
@@ -739,7 +728,7 @@ function sanitizeGeminiSchema(
     preserveObjectKeys = false,
   ): JsonValue => {
     if (Array.isArray(value)) {
-      return value.map((item) => visit(item, resolvingReferences) ?? null)
+      return value.map((item) => visit(item, resolvingReferences))
     }
 
     if (value === null || typeof value !== 'object') {
@@ -882,6 +871,14 @@ export class AgentLlmAdapterService {
     return await this.getProvider()
   }
 
+  /** The provider and model of a new chat that nobody picked a model for. */
+  async getDefaultSelection(): Promise<LlmSelection> {
+    const providerKey = (await this.getProvider()) ??
+      PROVIDER_PRIORITY.find((key) => isLocalAiProviderKey(key) && this.localAiProvider?.isReady(key) === true)
+    if (providerKey === undefined) throw new Error(NO_LLM_PROVIDER_CONFIGURED_MESSAGE)
+    return { providerKey, model: await this.getModel(providerKey) }
+  }
+
   async chatWithTools(input: ChatWithToolsInput): Promise<ChatResponse> {
     const providerKey = await this.getProvider(input.llm?.providerKey)
     if (providerKey === null) {
@@ -966,9 +963,10 @@ export class AgentLlmAdapterService {
     // Each turn runs as a fresh CLI subprocess. The full BitSentry transcript is
     // replayed explicitly so CLI-native session state cannot leak across runs.
     // MCP executes host tools inside the current subprocess, so historical tool
-    // transcripts are deliberately excluded from this text-only replay.
+    // transcripts are deliberately excluded from this text-only replay, except
+    // for a result that arrived after its subprocess ended.
     return input.messages
-      .filter((message) => message.role === 'user' || message.role === 'assistant')
+      .filter((message) => message.role === 'user' || message.role === 'assistant' || message.arrivedAfterTurn === true)
       .map((message) => `[${message.role}]: ${normalizeTextContent(message.content)}`)
       .join('\n')
   }
@@ -1242,10 +1240,6 @@ export class AgentLlmAdapterService {
     }
   }
 
-  /**
-   * Anthropic chat (Claude).
-   */
-
   private async chatAnthropic(input: ChatWithToolsInput & {
     apiKey: string
     baseUrl: string
@@ -1254,7 +1248,6 @@ export class AgentLlmAdapterService {
     const { messages, tools, signal, apiKey, baseUrl, model } = input
 
     // Anthropic uses a different message format
-    // Filter out system messages and tool result messages
     const systemMessages = messages.filter(m => m.role === 'system')
     const chatMessages = messages.filter(m => m.role !== 'system')
 
@@ -1374,10 +1367,6 @@ export class AgentLlmAdapterService {
     }
   }
 
-  /**
-   * Gemini chat.
-   */
-
   private async chatGemini(input: ChatWithToolsInput & {
     apiKey: string
     baseUrl: string
@@ -1386,7 +1375,7 @@ export class AgentLlmAdapterService {
     const { messages, tools, signal, apiKey, baseUrl, model } = input
 
     // Convert messages to Gemini format
-    const systemInstruction = normalizeTextContent(messages.find(m => m.role === 'system')?.content ?? '')
+    const systemInstruction = messages.filter(m => m.role === 'system').map(m => normalizeTextContent(m.content)).join('\n\n')
 
     const contents = messages
       .filter(m => m.role !== 'system')

@@ -15,11 +15,13 @@ import type {
   ChatMessage,
 } from "../../chat/types";
 import type { AgentServicePort } from "../../services/contracts";
+import { getDesktopApi } from "../../services/desktop-api";
 import { createComposerQueueEditor, sameSessionQueue, sessionQueueFromSnapshot, type SessionQueueState } from "../../chat/useComposerQueue";
 import {
   applyMessageUpdate,
   getIncidentPreviewFromMessages,
   normalizeIncidentPreview,
+  normalizeIncidents,
   reconcileMessages,
   updateIncidentTokenUsage,
 } from "./incidentNormalize";
@@ -27,7 +29,7 @@ import { captureIncidentException, getRecoveredIncidentState, hasDesktopIncident
 import { useIncidentListStore } from "./incidentListStore";
 import { installIncidentListReconciliation, loadDesktopIncidentList } from "./incidentListPersistence";
 import { clearLiveText, publishLiveText } from "./liveMessageStore";
-import { notifyIncidentPollingActivity } from "../IncidentIntegrationsRail";
+import { notifyIncidentPollingActivity } from "../IncidentConnectorsRail";
 import type { IncidentThread, SessionMessagesCache } from "./types";
 
 function findIncidentBySession(sessionId: string) {
@@ -109,13 +111,8 @@ interface SessionRefreshResult {
 
 let incidentSessionsInstalled = false;
 let flushIncidentSessionWrites: (() => void) | undefined;
-let loadInstalledIncidentList: (() => Promise<IncidentThread[]>) | undefined;
 const reconciledSessionIds = new Set<string>();
 let incidentListFailureCaptured = false;
-
-function resetReconciledSessionIds(): void {
-  reconciledSessionIds.clear();
-}
 
 export function leaveIncidentSessions(): void {
   useIncidentSessionStore.getState().queueEditor.leave();
@@ -123,7 +120,7 @@ export function leaveIncidentSessions(): void {
 }
 
 export function requireIncidentSessions() {
-  if (!incidentSessionsInstalled || openInstalledIncident === undefined || loadInstalledIncidentList === undefined) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
+  if (!incidentSessionsInstalled || openInstalledIncident === undefined) throw new Error("installIncidentSessions(agent, queryClient) must run at app startup before IncidentsPage renders");
   return openInstalledIncident;
 }
 
@@ -135,9 +132,8 @@ export async function openIncidentSession(incidentId: string): Promise<void> {
 }
 
 async function loadIncidentSessionList(): Promise<IncidentThread[]> {
-  const load = loadInstalledIncidentList ?? loadDesktopIncidentList;
   try {
-    const incidents = await load();
+    const incidents = await loadDesktopIncidentList();
     incidentListFailureCaptured = false;
     return incidents;
   } catch (error) {
@@ -156,15 +152,19 @@ async function loadIncidentSessionList(): Promise<IncidentThread[]> {
   }
 }
 
-function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {
-  const store = useIncidentListStore.getState();
-  if (!store.incidents.some((row) => row.id === incidentId && row.sessionId === sessionId)) return;
+function settleIncidentMessages(incidentId: string) {
   setMessagesMap((previous) => {
     const messages = previous[incidentId];
     if (messages === undefined) return previous;
     const settled = settleInterruptedAgentTurn(messages, new Date().toISOString());
     return settled === messages ? previous : { ...previous, [incidentId]: settled };
   });
+}
+
+function detachIncidentSession(incidentId: string, sessionId: string, nextState: AgentSessionState) {
+  const store = useIncidentListStore.getState();
+  if (!store.incidents.some((row) => row.id === incidentId && row.sessionId === sessionId)) return;
+  settleIncidentMessages(incidentId);
   store.patch(incidentId, { state: nextState, sessionId: undefined });
 }
 
@@ -327,6 +327,11 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     }
     applySnapshotToIncident(incident.id, snapshot, payload.sequence, false, isSettlingEvent(payload.event));
   });
+  const stopChanges = getDesktopApi()?.incidents?.onChanged?.((change) => {
+    const { incidents, patch, upsert } = useIncidentListStore.getState();
+    if (incidents.some((row) => row.id === change.id)) patch(change.id, { sessionId: change.sessionId });
+    else if (change.title !== undefined) normalizeIncidents([change]).forEach(upsert);
+  });
   const loadList = async (): Promise<void> => {
     if (!open || listLoadInFlight || !hasDesktopIncidentsApi() || useIncidentSessionStore.getState().local || useIncidentListStore.getState().loadedFrom === "desktop") return;
     listLoadInFlight = true;
@@ -394,12 +399,7 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
   const settleOpenedIncidentIfSessionMissing = (incidentId: string) => {
     const incident = useIncidentListStore.getState().incidents.find((row) => row.id === incidentId);
     if (incident?.sessionId !== undefined) return;
-    setMessagesMap((previous) => {
-      const messages = previous[incidentId];
-      if (messages === undefined) return previous;
-      const settled = settleInterruptedAgentTurn(messages, new Date().toISOString());
-      return settled === messages ? previous : { ...previous, [incidentId]: settled };
-    });
+    settleIncidentMessages(incidentId);
   };
   const refreshReconciledIncident = async (incident: IncidentThread) => {
     const incidentId = incident.id;
@@ -425,7 +425,6 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     pending.forEach((row) => { if (row.sessionId !== undefined) reconciledSessionIds.add(row.sessionId); });
     await Promise.all(pending.map((row) => refreshReconciledIncident(row)));
   };
-  loadInstalledIncidentList = () => loadDesktopIncidentList();
   const stopListReconciliation = installIncidentListReconciliation((incidents) => { void reconcileLoadedSessions(incidents); });
   openInstalledIncident = async (incidentId) => {
     if (!open) return;
@@ -451,18 +450,18 @@ export function installIncidentSessions(agent: AgentServicePort, client: QueryCl
     open = false;
     if (listRetry !== undefined) clearTimeout(listRetry);
     stopEvents();
+    stopChanges?.();
     stopListReconciliation();
     stopIncidents();
     stopMessages();
     incidentSessionsInstalled = false;
     openInstalledIncident = undefined;
-    loadInstalledIncidentList = undefined;
     queueEditor.leave();
     clearLiveText();
     window.removeEventListener("pagehide", writer.flush);
     writer.flush();
     flushIncidentSessionWrites = undefined;
-    resetReconciledSessionIds();
+    reconciledSessionIds.clear();
     useIncidentSessionStore.setState(useIncidentSessionStore.getInitialState());
   };
 }

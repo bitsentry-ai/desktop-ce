@@ -100,8 +100,8 @@ jobs:
       - name: Ensure Electron binary is installed
         run: pnpm --dir apps/desktop exec node node_modules/electron/install.js
 
-      - name: Build plugin artifacts and SDK
-        run: pnpm run plugins:build
+      - name: Build connector artifacts and SDK
+        run: pnpm run connectors:build
 
       - name: Run desktop tests
         run: pnpm --filter @bitsentry-ce/desktop test
@@ -121,7 +121,7 @@ jobs:
     name: Package signed macOS arm64 artifact
     if: needs.change-gate.outputs.should_run == 'true'
     needs: [change-gate, quality]
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     permissions:
       contents: write

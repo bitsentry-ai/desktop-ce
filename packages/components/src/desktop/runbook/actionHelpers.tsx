@@ -5,16 +5,16 @@ import { getSharedI18nInstance, useTranslation } from "@bitsentry-ce/i18n";
 import { previewRunbookLogFilter, resolveCatalogModel, resolveCatalogModelForProvider, validateRunbookLogFilterConfig } from "@bitsentry-ce/core";
 import { cn } from "../../lib/utils";
 import type {
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookActionParameter,
   RunbookActionRecord,
   RunbookActionType,
   RunbookHttpHeader,
   RunbookLlmProviderKey,
 } from "../../services";
+import { MISSING_SOURCE_SELECT_VALUE } from "./RunbookActionFieldShared";
 import type { TranslationFn } from "./types";
 
-const MISSING_SOURCE_SELECT_VALUE = "__missing__";
 const MUTED_BADGE_CLASS = "border-border bg-muted/60 text-muted-foreground [&>svg]:text-muted-foreground";
 
 export type ActionMeta = {
@@ -30,7 +30,7 @@ export const ACTION_TYPES = [
   "shell",
   "llm",
   "http",
-  "plugin",
+  "connector",
   "external_source",
 ] as const satisfies readonly RunbookActionType[];
 
@@ -61,13 +61,13 @@ export const ACTION_META: Record<SupportedActionType, ActionMeta> = {
     fieldLabelKey: "runbooks.runbook.url",
     fieldPlaceholderKey: "runbooks.runbook.apiEndpointPlaceholder",
   },
-  plugin: {
-    labelKey: "runbooks.runbook.actionTypePlugin",
+  connector: {
+    labelKey: "runbooks.runbook.actionTypeConnector",
     icon: Puzzle,
     badgeCls: MUTED_BADGE_CLASS,
     placeholderKey: "runbooks.runbook.exampleQueryGitHubIssues",
-    fieldLabelKey: "runbooks.runbook.pluginAction",
-    fieldPlaceholderKey: "runbooks.runbook.selectAPluginAction",
+    fieldLabelKey: "runbooks.runbook.connectorAction",
+    fieldPlaceholderKey: "runbooks.runbook.selectAConnectorAction",
   },
   external_source: {
     labelKey: "runbooks.runbook.actionTypeExternalSource",
@@ -111,7 +111,6 @@ export type RunbookActionRenderState = {
   sourcePlaceholderText: string;
   parameters: RunbookActionParameter[];
   logFilterToggleText: string;
-  collapsedActionTitle: ReactNode;
 };
 
 export function getActionMeta(type: RunbookActionType): ActionMeta {
@@ -143,21 +142,21 @@ export function validateActionParameters(
   return errors;
 }
 
-function summarizePluginAction(
+function summarizeConnectorAction(
   action: RunbookActionRecord,
-  pluginDescriptors: PluginDescriptor[],
+  connectorDescriptors: ConnectorDescriptor[],
   suffix: string,
   t: (key: string) => string,
 ): string {
-  const hasPlugin = action.pluginId !== undefined && action.pluginId.length > 0;
-  const selectedPlugin = hasPlugin ? pluginDescriptors.find((plugin) => plugin.id === action.pluginId) : undefined;
-  const pluginLabel =
-    hasPlugin ? (selectedPlugin?.name ?? action.pluginId ?? "") : t("runbooks.runbook.noPluginSelected");
-  const selectedAction = selectedPlugin?.actions.find((item) => item.id === action.pluginActionId);
-  let actionLabel = t("runbooks.runbook.noPluginActionSelected");
+  const hasConnector = action.connectorId !== undefined && action.connectorId.length > 0;
+  const selectedConnector = hasConnector ? connectorDescriptors.find((connector) => connector.id === action.connectorId) : undefined;
+  const connectorLabel =
+    hasConnector ? (selectedConnector?.name ?? action.connectorId ?? "") : t("runbooks.runbook.noConnectorSelected");
+  const selectedAction = selectedConnector?.actions.find((item) => item.id === action.connectorActionId);
+  let actionLabel = t("runbooks.runbook.noConnectorActionSelected");
   if (selectedAction !== undefined) actionLabel = selectedAction.title;
-  else if (action.pluginActionId?.trim().length) actionLabel = action.pluginActionId;
-  return `${pluginLabel} · ${actionLabel}${suffix}`;
+  else if (action.connectorActionId?.trim().length) actionLabel = action.connectorActionId;
+  return `${connectorLabel} · ${actionLabel}${suffix}`;
 }
 
 function summarizeLlmAction(
@@ -189,7 +188,7 @@ export function actionSummary(
   action: RunbookActionRecord,
   errorSourceLabelsById: Record<string, string>,
   providerLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>,
-  pluginDescriptors: PluginDescriptor[],
+  connectorDescriptors: ConnectorDescriptor[],
   t: (key: string, options?: JsonObject) => string,
 ): string {
   const parts: string[] = [];
@@ -202,7 +201,7 @@ export function actionSummary(
   if (action.type === "shell") return `${action.command || t("runbooks.runbook.noCommandSet")}${suffix}`;
   if (action.type === "llm") return summarizeLlmAction(action, providerLabelsByKey, suffix, t);
   if (action.type === "http") return `${action.method ?? "GET"} ${action.url || t("runbooks.runbook.noUrlSet")}${suffix}`;
-  if (action.type === "plugin") return summarizePluginAction(action, pluginDescriptors, suffix, t);
+  if (action.type === "connector") return summarizeConnectorAction(action, connectorDescriptors, suffix, t);
   if (action.type === "external_source") return summarizeExternalSourceAction(action, errorSourceLabelsById, suffix, t);
   return action.title || t("runbooks.runbook.unsupportedAction");
 }
@@ -223,8 +222,8 @@ export function TypeBadge({ type }: { type: RunbookActionType }) {
   );
 }
 
-export function createDraftAction(): RunbookActionRecord {
-  return { id: crypto.randomUUID(), type: "shell", title: "" };
+export function createDraftAction(type: RunbookActionType): RunbookActionRecord {
+  return { id: crypto.randomUUID(), type, title: "" };
 }
 
 /** Whether an AI step can be saved with its model: blank, a placeholder, or one the catalog or the provider knows. */
@@ -255,7 +254,7 @@ export function hasRepeatedHeader(headers: RunbookHttpHeader[] | undefined): boo
 export function canPersistRunbookAction(
   action: RunbookActionRecord,
   validErrorSourceIds: Set<string>,
-  validPluginActionIdsByPluginId: Map<string, Set<string>>,
+  validConnectorActionIdsByConnectorId: Map<string, Set<string>>,
   llmModelOptions: ReadonlyArray<LlmModelOption>,
 ): boolean {
   if (action.title.trim().length === 0) return false;
@@ -266,13 +265,13 @@ export function canPersistRunbookAction(
   ) {
     return false;
   }
-  if (action.type === "plugin") {
-    const pluginId = action.pluginId?.trim() ?? "";
-    const pluginActionId = action.pluginActionId?.trim() ?? "";
+  if (action.type === "connector") {
+    const connectorId = action.connectorId?.trim() ?? "";
+    const connectorActionId = action.connectorActionId?.trim() ?? "";
     if (
-      pluginId.length === 0 ||
-      pluginActionId.length === 0 ||
-      validPluginActionIdsByPluginId.get(pluginId)?.has(pluginActionId) !== true
+      connectorId.length === 0 ||
+      connectorActionId.length === 0 ||
+      validConnectorActionIdsByConnectorId.get(connectorId)?.has(connectorActionId) !== true
     ) {
       return false;
     }
@@ -338,7 +337,7 @@ export function getRunbookActionRenderState(input: {
   action: RunbookActionRecord;
   modelDropdownOpen: boolean;
   validErrorSourceIds: Set<string>;
-  validPluginActionIdsByPluginId: Map<string, Set<string>>;
+  validConnectorActionIdsByConnectorId: Map<string, Set<string>>;
   llmModelOptions: ReadonlyArray<LlmModelOption>;
   selectableLlmProviderCount: number;
   llmProviderLabelsByKey: Partial<Record<RunbookLlmProviderKey, string>>;
@@ -378,7 +377,7 @@ export function getRunbookActionRenderState(input: {
     canSaveAction: canPersistRunbookAction(
       action,
       input.validErrorSourceIds,
-      input.validPluginActionIdsByPluginId,
+      input.validConnectorActionIdsByConnectorId,
       input.llmModelOptions,
     ),
     llmProviderHint,
@@ -397,6 +396,5 @@ export function getRunbookActionRenderState(input: {
     logFilterToggleText: t(
       action.logFilter !== undefined ? "runbooks.runbook.removeFilter" : "runbooks.runbook.addFilter",
     ),
-    collapsedActionTitle: getRunbookCollapsedActionTitle(action, t),
   };
 }

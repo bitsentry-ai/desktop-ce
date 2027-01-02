@@ -1,8 +1,8 @@
 import type { JsonObject } from '../../json.types'
 import { markdownToPlainText } from "../../lib/plainText";
 import { citationsToPlainText } from "@bitsentry-ce/core/features/chat/citations";
-import { customerReportDisplayText } from "@bitsentry-ce/core/features/plugins";
-import type { ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
+import { customerReportDisplayText } from "@bitsentry-ce/core/features/connectors";
+import { modelCatalogProviderKeySchema, type ModelCatalogProviderKey } from "@bitsentry-ce/core/features/llm/modelCatalog";
 import type {
   AccessLevel,
   AgentActivityPhase,
@@ -59,18 +59,7 @@ export function isAccessLevel(value: unknown): value is AccessLevel {
 export function isModelCatalogProviderKey(
   value: unknown,
 ): value is ModelCatalogProviderKey {
-  return (
-    value === "claude_code" ||
-    value === "codex" ||
-    value === "opencode" ||
-    value === "antigravity" ||
-    value === "openai" ||
-    value === "anthropic" ||
-    value === "gemini" ||
-    value === "groq" ||
-    value === "kilocode" ||
-    value === "openrouter"
-  );
+  return modelCatalogProviderKeySchema.safeParse(value).success;
 }
 
 export function normalizeIncidentPreview(
@@ -400,17 +389,7 @@ function normalizeIterationStatus(value: unknown): "thinking" | "streaming" | "d
 function normalizeAgentIterations(value: unknown): Extract<ChatMessage, { kind: "agent" }>["iterations"] {
   if (!Array.isArray(value)) return [];
   return value.map((iteration, index) => {
-    const record = asRecord(iteration);
-    if (record === null) {
-      return {
-        id: `iteration-${String(index)}`,
-        startedAt: new Date(0).toISOString(),
-        text: "",
-        toolCallIds: [],
-        status: "done",
-      };
-    }
-
+    const record = asRecord(iteration) ?? {};
     return {
       id: getString(record, "id") ?? `iteration-${String(index)}`,
       startedAt: getString(record, "startedAt") ?? new Date(0).toISOString(),
@@ -445,6 +424,7 @@ function migrateMessageBody(record: JsonObject | null): ChatMessage {
     const message: ChatMessage = {
       kind: "user",
       text: getString(record, "text") ?? "",
+      sentBy: getString(record, "sentBy"),
     };
     const attachments = normalizeComposerAttachments(record.attachments);
     if (attachments !== undefined) {

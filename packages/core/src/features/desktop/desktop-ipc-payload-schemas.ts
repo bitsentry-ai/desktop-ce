@@ -1,7 +1,8 @@
 import { jsonInputObjectSchema } from "../../shared/json";
-import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema, desktopIntegrationConnectionInputSchema } from "@bitsentry-ce/core/features/plugins";
+import { customerReportIntakeAnswerInputSchema, customerReportIntakeDismissInputSchema, desktopConnectorConnectionInputSchema } from "@bitsentry-ce/core/features/connectors";
 import { z } from "zod";
 import { DESKTOP_RPC_CHANNELS, type DesktopRpcChannel } from "./desktop-ipc-contract";
+import { mcpServerConfigSchema, mcpServerUpdateSchema } from "../mcp/mcp.schemas";
 import { CHAT_MESSAGE_MAX_LENGTH } from "../chat/citations";
 import { runbookActionParameterSchema as storedParameterSchema } from "../runbooks/runbooks.schemas";
 
@@ -161,11 +162,11 @@ export function createDesktopIpcPayloadValidator(
       }),
       z.object({
         ...sharedActionFields,
-        type: z.literal("plugin"),
-        pluginId: z.string().min(1),
-        pluginActionId: z.string().min(1),
-        pluginInput: z.string().optional(),
-        pluginAuth: z.string().optional(),
+        type: z.literal("connector"),
+        connectorId: z.string().min(1),
+        connectorActionId: z.string().min(1),
+        connectorInput: z.string().optional(),
+        connectorAuth: z.string().optional(),
       }),
       z.object({
         ...sharedActionFields,
@@ -251,7 +252,7 @@ export function createDesktopIpcPayloadValidator(
     options: importFromFileOptionsSchema,
   });
 
-  const pluginIdSchema = z.object({ pluginId: z.string().min(1) });
+  const connectorIdSchema = z.object({ connectorId: z.string().min(1) });
   const sessionIdSchema = z.object({ sessionId: z.uuid() });
   const executionIdSchema = z.object({ executionId: z.uuid() });
   const threadIdStrictSchema = z.object({ threadId: z.string().min(1) }).strict();
@@ -282,41 +283,41 @@ export function createDesktopIpcPayloadValidator(
   };
 
   const schemaOverrides: Partial<Record<DesktopRpcChannel, z.ZodType<object>>> = {
-    "plugins:selectResource": z.object({ threadId: z.string().min(1), connectionId: z.uuid(), resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200), selected: z.boolean() }).strict(),
-    "plugins:refreshResource": z.object({ threadId: z.string().min(1), connectionId: z.uuid(), resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200) }).strict(),
-    "plugins:listResources": threadIdStrictSchema,
-    "plugins:renewOperation": threadOperationIdStrictSchema,
-    "plugins:reconcileOperation": z.object({ threadId: z.string().min(1), id: z.uuid(), applied: z.boolean(), confirmed: z.boolean(), externalId: z.string().min(1).max(200).optional() }).strict(),
-    "plugins:listOperations": threadIdStrictSchema,
-    "plugins:approveOperation": z.object({ threadId: z.string().min(1), id: z.uuid(), closeRequested: z.boolean() }).strict(),
-    "plugins:cancelOperation": threadOperationIdStrictSchema,
-    "plugins:getCustomerReportIntake": threadIdStrictSchema,
-    "plugins:answerCustomerReportIntake": customerReportIntakeAnswerInputSchema,
-    "plugins:dismissCustomerReportIntake": customerReportIntakeDismissInputSchema,
-    "plugins:saveConnection": desktopIntegrationConnectionInputSchema,
-    "plugins:removeConnection": z.object({ id: z.uuid() }).strict(),
-    "plugins:get": pluginIdSchema,
-    "plugins:getStoredAuth": pluginIdSchema,
-    "plugins:updateStoredAuth": z.object({
-      pluginId: z.string().min(1),
+    "connectors:selectResource": z.object({ threadId: z.string().min(1), connectionId: z.uuid(), resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200), selected: z.boolean() }).strict(),
+    "connectors:refreshResource": z.object({ threadId: z.string().min(1), connectionId: z.uuid(), resourceType: z.string().min(1).max(100), externalId: z.string().min(1).max(200) }).strict(),
+    "connectors:listResources": threadIdStrictSchema,
+    "connectors:renewOperation": threadOperationIdStrictSchema,
+    "connectors:reconcileOperation": z.object({ threadId: z.string().min(1), id: z.uuid(), applied: z.boolean(), confirmed: z.boolean(), externalId: z.string().min(1).max(200).optional() }).strict(),
+    "connectors:listOperations": threadIdStrictSchema,
+    "connectors:approveOperation": z.object({ threadId: z.string().min(1), id: z.uuid(), closeRequested: z.boolean() }).strict(),
+    "connectors:cancelOperation": threadOperationIdStrictSchema,
+    "connectors:getCustomerReportIntake": threadIdStrictSchema,
+    "connectors:answerCustomerReportIntake": customerReportIntakeAnswerInputSchema,
+    "connectors:dismissCustomerReportIntake": customerReportIntakeDismissInputSchema,
+    "connectors:saveConnection": desktopConnectorConnectionInputSchema,
+    "connectors:removeConnection": z.object({ id: z.uuid() }).strict(),
+    "connectors:get": connectorIdSchema,
+    "connectors:getStoredAuth": connectorIdSchema,
+    "connectors:updateStoredAuth": z.object({
+      connectorId: z.string().min(1),
       auth: jsonInputObjectSchema,
     }),
-    "plugins:clearStoredAuth": pluginIdSchema,
-    "plugins:removeDamaged": pluginIdSchema,
-    "plugins:installFromArtifact": z.object({
+    "connectors:clearStoredAuth": connectorIdSchema,
+    "connectors:removeDamaged": connectorIdSchema,
+    "connectors:installFromArtifact": z.object({
       artifactBase64: z.string().min(1, "The file is empty."),
     }),
-    "plugins:installFromIndex": z.object({
+    "connectors:installFromIndex": z.object({
       name: z.string().min(1),
     }),
-    "plugins:execute": z.object({
-      pluginId: z.string().min(1),
+    "connectors:execute": z.object({
+      connectorId: z.string().min(1),
       actionId: z.string().min(1),
       auth: jsonInputObjectSchema.optional(),
       input: jsonInputObjectSchema.optional(),
     }),
     "errorSources:create": z.object({
-      pluginId: z.string().min(1),
+      connectorId: z.string().min(1),
       sourceType: z.string().min(1),
       name: z.string().min(1),
       ...errorSourceMutableFields,
@@ -327,14 +328,14 @@ export function createDesktopIpcPayloadValidator(
       ...errorSourceMutableFields,
     }),
     "errorSources:initiateOAuth": z.object({
-      pluginId: z.string().min(1),
+      connectorId: z.string().min(1),
       sourceType: z.string().min(1),
       setupValues: jsonInputObjectSchema.optional(),
       clientId: z.string().min(1).optional(),
       redirectUri: z.string().min(1).optional(),
     }),
     "errorSources:completeOAuth": z.object({
-      pluginId: z.string().min(1),
+      connectorId: z.string().min(1),
       sourceType: z.string().min(1),
       setupValues: jsonInputObjectSchema.optional(),
       code: z.string().min(1),
@@ -346,9 +347,10 @@ export function createDesktopIpcPayloadValidator(
       syncEnabled: z.boolean().optional(),
       autoDiagnosisEnabled: z.boolean().optional(),
     }),
+    "errorSources:delete": idSchema,
     "errorSources:testConnection": idSchema,
     "errorSources:probeConnection": z.object({
-      pluginId: z.string().min(1),
+      connectorId: z.string().min(1),
       sourceType: z.string().min(1),
       setupValues: jsonInputObjectSchema.optional(),
     }),
@@ -430,6 +432,34 @@ export function createDesktopIpcPayloadValidator(
     }),
     "agent:restoreRunbookAuthoringProposal": z.object(authoringProposalTargetFields),
     "agent:decideRunbookRun": z.object({ approvalId: z.string().min(1), approved: z.boolean() }),
+    "agent:decideMcpToolCall": z.object({ approvalId: z.string().min(1), approved: z.boolean() }).strict(),
+    "mcpServers:list": z.object({}).strict().optional().default({}),
+    "mcpServers:get": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:create": mcpServerConfigSchema,
+    "mcpServers:update": z.object({
+      id: z.string().min(1),
+      data: mcpServerUpdateSchema,
+    }).strict(),
+    "mcpServers:delete": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:toggleEnabled": z.object({ id: z.string().min(1), enabled: z.boolean() }).strict(),
+    "mcpServers:probe": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:refreshTools": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:listTools": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:importJson": z.object({
+      rawJson: z.string().min(1),
+      enableImported: z.boolean().optional(),
+    }).strict(),
+    "mcpServers:discoverAgentServers": z.object({}).strict().optional().default({}),
+    "mcpServers:startOAuth": z.object({ id: z.string().min(1) }).strict(),
+    "mcpServers:completeOAuth": z.object({
+      id: z.string().min(1),
+      callbackUrl: z.string().min(1).max(16_384),
+    }).strict(),
+    "mcpServers:signOutOAuth": z.object({ id: z.string().min(1) }).strict(),
+    "mcpAccess:get": z.object({}).strict().optional().default({}),
+    "mcpAccess:createKey": z.object({ name: z.string().trim().min(1).max(80) }).strict(),
+    "mcpAccess:deleteKey": z.object({ id: z.string().min(1) }).strict(),
+    "mcpAccess:changePort": z.object({}).strict().optional().default({}),
     "dialog:showSaveDialog": z
       .object({
         defaultPath: z.string().min(1).optional(),
@@ -509,34 +539,13 @@ export function createDesktopIpcPayloadValidator(
     "desktopState:bootstrap": optionalLooseObjectSchema,
     "desktopState:syncRunbooks": optionalLooseObjectSchema,
     "desktopState:syncResults": optionalLooseObjectSchema,
+    "connectors:list": optionalLooseObjectSchema,
+    "connectors:listConnections": optionalLooseObjectSchema,
+    "settings:getGeneral": optionalLooseObjectSchema,
+    "settings:getSecurity": optionalLooseObjectSchema,
+    "globals:list": optionalLooseObjectSchema,
+    "errorSources:getAll": optionalLooseObjectSchema,
   };
-
-  const noPayloadChannels: DesktopRpcChannel[] = [
-    "plugins:list",
-    "plugins:listConnections",
-    "settings:getGeneral",
-    "settings:getSecurity",
-    "globals:list",
-  ];
-
-  for (const channel of noPayloadChannels) {
-    schemaOverrides[channel] = optionalLooseObjectSchema;
-  }
-
-  const idOnlyChannels: DesktopRpcChannel[] = [
-    "errorSources:delete",
-    "errorSources:testConnection",
-  ];
-
-  for (const channel of idOnlyChannels) {
-    schemaOverrides[channel] = idSchema;
-  }
-
-  const optionalQueryChannels: DesktopRpcChannel[] = ["errorSources:getAll"];
-
-  for (const channel of optionalQueryChannels) {
-    schemaOverrides[channel] = optionalLooseObjectSchema;
-  }
 
   const payloadSchemaByChannel = new Map<DesktopRpcChannel, z.ZodType<object>>();
 

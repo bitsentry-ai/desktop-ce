@@ -58,14 +58,6 @@ function getSelectedLabel(
   return "";
 }
 
-function getSelectSummaryLabel(
-  option: ComposerSelectOption,
-  rawValue: string | boolean | undefined,
-  t: (key: string) => string,
-): string {
-  return getSelectedLabel(option, typeof rawValue === "string" ? rawValue : undefined, t);
-}
-
 function getBooleanSummaryLabel(
   option: ComposerBooleanOption,
   rawValue: string | boolean | undefined,
@@ -85,7 +77,7 @@ function buildSummary(
     const rawValue = values[option.id];
     let label: string;
     if (option.type === "select") {
-      label = getSelectSummaryLabel(option, rawValue, t);
+      label = getSelectedLabel(option, typeof rawValue === "string" ? rawValue : undefined, t);
     } else {
       label = getBooleanSummaryLabel(option, rawValue, t);
     }

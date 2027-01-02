@@ -1,29 +1,6 @@
 import { SecureRedactor } from "../src/features/runbooks/redactor";
 import { expect, it } from "vitest";
 
-const assertEqual = <T>(actual: T, expected: T, message: string): void => {
-  if (actual !== expected) {
-    throw new Error(
-      `${message}: expected "${String(expected)}", got "${String(actual)}"`,
-    );
-  }
-};
-
-const assertDeepEqual = (
-  actual: unknown,
-  expected: unknown,
-  message: string,
-): void => {
-  const actualJson = JSON.stringify(actual);
-  const expectedJson = JSON.stringify(expected);
-
-  if (actualJson !== expectedJson) {
-    throw new Error(
-      `${message}: expected ${expectedJson}, got ${actualJson}`,
-    );
-  }
-};
-
 it("redacts plain objects with an own constructor key", () => {
   const redactor = new SecureRedactor([{ key: "token", value: "s3cr3t-value" }]);
 
@@ -58,19 +35,17 @@ const redactor = new SecureRedactor([
   },
 ]);
 
-assertEqual(
+expect(
   redactor.redactString("Authorization: Bearer token-123"),
-  "Authorization: Bearer [secure:api_token]",
   "exact secret value should be redacted in strings",
-);
+).toBe("Authorization: Bearer [secure:api_token]");
 
-assertEqual(
+expect(
   redactor.redactString("encoded=token%2D123"),
-  "encoded=[secure:api_token]",
   "derived secret value should be redacted in strings",
-);
+).toBe("encoded=[secure:api_token]");
 
-assertDeepEqual(
+expect(
   redactor.redact({
     input: {
       command: "curl -H 'Authorization: token-123'",
@@ -87,43 +62,41 @@ assertDeepEqual(
       list: ["safe", "token-123"],
     },
   }),
-  {
-    input: {
-      command: "curl -H 'Authorization: [secure:api_token]'",
-      url: "[secure-global:webhook]",
-    },
-    metadata: {
-      auth: "[secure:api_token]",
-      nested: {
-        webhook: "[secure-global:webhook]",
-      },
-    },
-    structuredOutput: {
-      token: "[secure:api_token]",
-      list: ["safe", "[secure:api_token]"],
+  "recursive redaction should cover input, metadata, structuredOutput, arrays, and objects",
+).toEqual({
+  input: {
+    command: "curl -H 'Authorization: [secure:api_token]'",
+    url: "[secure-global:webhook]",
+  },
+  metadata: {
+    auth: "[secure:api_token]",
+    nested: {
+      webhook: "[secure-global:webhook]",
     },
   },
-  "recursive redaction should cover input, metadata, structuredOutput, arrays, and objects",
-);
+  structuredOutput: {
+    token: "[secure:api_token]",
+    list: ["safe", "[secure:api_token]"],
+  },
+});
 
 const shared = {
   token: "token-123",
 };
-assertDeepEqual(
+expect(
   redactor.redact({
     first: shared,
     second: shared,
   }),
-  {
-    first: {
-      token: "[secure:api_token]",
-    },
-    second: {
-      token: "[secure:api_token]",
-    },
-  },
   "recursive redaction should handle shared object references without leaking",
-);
+).toEqual({
+  first: {
+    token: "[secure:api_token]",
+  },
+  second: {
+    token: "[secure:api_token]",
+  },
+});
 
 const emptySecretRedactor = new SecureRedactor([
   {
@@ -131,10 +104,5 @@ const emptySecretRedactor = new SecureRedactor([
     value: "",
   },
 ]);
-assertEqual(
-  emptySecretRedactor.redactString("abc"),
-  "abc",
-  "empty secure values should be ignored",
-);
 expect(emptySecretRedactor.redactString("abc")).toBe("abc");
 });

@@ -18,7 +18,6 @@ export type ProcessTerminationOutcome = z.infer<typeof processTerminationOutcome
 export interface ProcessTerminationResult {
   outcome: ProcessTerminationOutcome
   pid: number | undefined
-  elapsedMs: number
 }
 
 export interface ProcessTerminationOptions {
@@ -198,13 +197,8 @@ export async function terminateProcessTree(
   child: TerminableProcess,
   options: ProcessTerminationOptions = {},
 ): Promise<ProcessTerminationResult> {
-  const startedAt = Date.now()
   const pid = child.pid
-  const result = (outcome: ProcessTerminationOutcome): ProcessTerminationResult => ({
-    outcome,
-    pid,
-    elapsedMs: Date.now() - startedAt,
-  })
+  const result = (outcome: ProcessTerminationOutcome): ProcessTerminationResult => ({ outcome, pid })
   if (pid === undefined) return result('already-exited')
 
   const forceKillWaitMs = resolveDelay(options.forceKillWaitMs, DEFAULT_PROCESS_FORCE_KILL_WAIT_MS)

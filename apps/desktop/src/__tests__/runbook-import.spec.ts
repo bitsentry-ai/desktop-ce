@@ -63,6 +63,13 @@ function runbookRow(id: string, row: DbRow = {}): DbRow {
   };
 }
 
+function createImportHandlers(db: DbClient) {
+  return createRunbookHandlers(db, {
+    executionService: {} as never,
+    globalVariablesService: { list: async () => [] } as never,
+  });
+}
+
 async function storeRunbook(db: DbClient, runbook: DbRow, actions: DbRow[] = []): Promise<void> {
   await db.runbook.create({ data: runbook });
   for (const action of actions) {
@@ -84,7 +91,7 @@ describe("RunbookStore exportRunbooks", () => {
         sourceType: "sentry",
         name: "Sentry",
         configuration: JSON.stringify({ organization: "bitsentry" }),
-        additionalMetadata: JSON.stringify({ pluginId: "sentry" }),
+        additionalMetadata: JSON.stringify({ connectorId: "sentry" }),
         logLevelThreshold: "error",
       },
     });
@@ -218,13 +225,13 @@ describe("RunbookStore importRunbooks", () => {
     });
   });
 
-  it("includes plugin action fields in skip-conflict fingerprints", async () => {
+  it("includes connector action fields in skip-conflict fingerprints", async () => {
     const { store, db } = await createStore();
-    await storeRunbook(db, runbookRow("runbook-existing-plugin", { title: "Existing plugin runbook" }), [
+    await storeRunbook(db, runbookRow("runbook-existing-connector", { title: "Existing connector runbook" }), [
       {
-        id: "action-existing-plugin",
+        id: "action-existing-connector",
         sortOrder: 0,
-        type: "plugin",
+        type: "connector",
         title: "Query GitHub issues",
         sourceId: "github",
         query: "list_issues",
@@ -238,15 +245,15 @@ describe("RunbookStore importRunbooks", () => {
       exportedAt: "2026-05-31T00:00:00.000Z",
       runbooks: [
         {
-          title: "Plugin runbook",
+          title: "Connector runbook",
           actions: [
             {
-              type: "plugin",
+              type: "connector",
               title: "Query GitHub issues",
-              pluginId: "github",
-              pluginActionId: "list_issues",
-              pluginInput: '{"owner":"bitsentry-ai","repo":"api"}',
-              pluginAuth: '{"token":"${globals.github_token}"}',
+              connectorId: "github",
+              connectorActionId: "list_issues",
+              connectorInput: '{"owner":"bitsentry-ai","repo":"api"}',
+              connectorAuth: '{"token":"${globals.github_token}"}',
             },
           ],
         },
@@ -265,11 +272,11 @@ describe("RunbookStore importRunbooks", () => {
     });
     expect(summary.results[0]).toMatchObject({
       status: "imported",
-      title: "Plugin runbook",
+      title: "Connector runbook",
     });
   });
 
-  it("omits empty plugin auth after import round-trip", async () => {
+  it("omits empty connector auth after import round-trip", async () => {
     const { store, db } = await createStore();
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
@@ -280,12 +287,12 @@ describe("RunbookStore importRunbooks", () => {
           title: "Empty auth runbook",
           actions: [
             {
-              type: "plugin",
+              type: "connector",
               title: "Query GitHub issues",
-              pluginId: "github",
-              pluginActionId: "list_issues",
-              pluginInput: '{"owner":"bitsentry-ai","repo":"api"}',
-              pluginAuth: "",
+              connectorId: "github",
+              connectorActionId: "list_issues",
+              connectorInput: '{"owner":"bitsentry-ai","repo":"api"}',
+              connectorAuth: "",
             },
           ],
         },
@@ -301,7 +308,7 @@ describe("RunbookStore importRunbooks", () => {
     const [storedAction] = await db.runbookAction.findMany();
     expect(storedAction).toMatchObject({ url: null });
     const imported = await store.get(String(storedAction.runbookId));
-    expect(imported?.actions[0]?.pluginAuth).toBeUndefined();
+    expect(imported?.actions[0]?.connectorAuth).toBeUndefined();
   });
 
   it("seals a step login and leaves it out of the export", async () => {
@@ -309,7 +316,7 @@ describe("RunbookStore importRunbooks", () => {
     db.secretVault = { sealPayload: async () => "keyring:v1:c2VhbGVk", openPayload: async () => "fake-secret-1" };
     await storeRunbook(db, runbookRow("runbook-1", { title: "Login runbook" }));
 
-    const action = { id: "action-1", type: "plugin" as const, title: "Query", pluginId: "github", pluginActionId: "list_issues", pluginInput: "{}", pluginAuth: '{"baseUrl":"https://example.test","token":"fake-secret-1"}' };
+    const action = { id: "action-1", type: "connector" as const, title: "Query", connectorId: "github", connectorActionId: "list_issues", connectorInput: "{}", connectorAuth: '{"baseUrl":"https://example.test","token":"fake-secret-1"}' };
     await store.updateActions({ runbookId: "runbook-1", actions: [action] });
     const storedActions = await db.runbookAction.findMany();
     expect(JSON.parse(String(storedActions[0].url))).toEqual({ baseUrl: "https://example.test", token: "keyring:v1:c2VhbGVk" });
@@ -426,7 +433,7 @@ describe("RunbookStore importRunbooks", () => {
     expect((await db.runbookAction.findMany()).map((action) => action.sourceId)).toEqual(["source-existing"]);
   });
 
-  it("imports external sources without plugin-specific auth enforcement", async () => {
+  it("imports external sources without connector-specific auth enforcement", async () => {
     const { store, db } = await createStore();
     const artifact: DesktopRunbookExportArtifactV1 = {
       format: "bitsentry.runbooks.export",
@@ -731,18 +738,7 @@ describe("Runbook import handlers", () => {
   });
 
   it("imports antigravity CLI provider actions through the handler", async () => {
-    const db = await createDb();
-    const executionService = {};
-    const globalVariablesService = {
-      list: vi.fn(async () => []),
-    };
-    const handlers = createRunbookHandlers(
-      db,
-      {
-        executionService: executionService as never,
-        globalVariablesService: globalVariablesService as never,
-      },
-    );
+    const handlers = createImportHandlers(await createDb());
 
     await expect(
       handlers["runbooks:import"]({
@@ -775,18 +771,7 @@ describe("Runbook import handlers", () => {
   });
 
   it("still imports retired cursor actions so old exports keep loading", async () => {
-    const db = await createDb();
-    const executionService = {};
-    const globalVariablesService = {
-      list: vi.fn(async () => []),
-    };
-    const handlers = createRunbookHandlers(
-      db,
-      {
-        executionService: executionService as never,
-        globalVariablesService: globalVariablesService as never,
-      },
-    );
+    const handlers = createImportHandlers(await createDb());
 
     await expect(
       handlers["runbooks:import"]({

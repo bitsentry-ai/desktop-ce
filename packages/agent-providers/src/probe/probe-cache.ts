@@ -29,7 +29,6 @@ export interface CachedProviderProbeEntry {
   provider: AgentProviderKey
   configuredBinaryPath: string
   resolvedBinaryPath: string | null
-  extraArgsKey: string
   fingerprint: BinaryFingerprint | null
   isLauncherShim: boolean
   probe: CLIProbeResult
@@ -178,8 +177,6 @@ export class BinaryProbeCache {
       return { entry, fromCache: false }
     }
 
-    const hasExtraArgs = params.extraArgs !== undefined && params.extraArgs.length > 0
-    const extraArgsKey = hasExtraArgs ? JSON.stringify(params.extraArgs) : ''
     const startGeneration = this.generationByProvider.get(params.provider) ?? 0
 
     const pending = (async (): Promise<CachedProviderProbeEntry> => {
@@ -190,7 +187,6 @@ export class BinaryProbeCache {
         provider: params.provider,
         configuredBinaryPath: params.configuredBinaryPath,
         resolvedBinaryPath,
-        extraArgsKey,
         fingerprint,
         isLauncherShim: isLauncherShimPath(resolvedBinaryPath),
         probe,

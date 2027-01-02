@@ -1,4 +1,5 @@
 import type { JsonInputObject, JsonObject, JsonValue } from "../../shared/json";
+import { getErrorMessage } from "../../shared/errors";
 import log from "electron-log";
 import {
   SqliteErrorEventsRepositoryAdapter,
@@ -14,25 +15,25 @@ import type {
   ErrorSource,
   LogLevelThreshold,
 } from "./desktop-error-sources.types";
-import { createDesktopNodePluginRuntimeService } from "../plugins/node";
-import type { DesktopPluginRuntimeService } from "../plugins";
+import { createDesktopNodeConnectorRuntimeService } from "../connectors/node";
+import type { DesktopConnectorRuntimeService } from "../connectors";
 import {
   hasErrorSourceProviderAction,
   resolveErrorSourceProviderActionId,
-} from "./desktop-plugin-error-source-actions";
+} from "./desktop-connector-error-source-actions";
 import { refreshSourceAccessToken } from "./refresh-source-access-token";
 import {
   resolveErrorSourceCredentials,
   type ErrorSourceCredentialsStore,
 } from "./resolve-error-source-credentials";
 import {
-  buildGenericPluginQueryInput,
-  buildPluginAuthFromSource,
+  buildGenericConnectorQueryInput,
+  buildConnectorAuthFromSource,
   readOptionalString,
-  readPluginEventBatch,
-  readValidatedPluginIssueBatch as readPluginIssueBatch,
-  readSourcePluginId,
-} from "./desktop-error-source-plugin-helpers";
+  readConnectorEventBatch,
+  readValidatedConnectorIssueBatch as readConnectorIssueBatch,
+  readSourceConnectorId,
+} from "./desktop-error-source-connector-helpers";
 
 type ExternalPayloadRecord = JsonObject;
 
@@ -40,17 +41,15 @@ type ErrorSourcesRepository = Pick<
   SqliteErrorSourcesRepositoryAdapter,
   "findById" | "findSyncEnabled" | "update" | "updateSyncStatus"
 >;
-type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsert"> &
-  Partial<Pick<SqliteErrorIssuesRepositoryAdapter, "upsertMany">>;
-type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsert"> &
-  Partial<Pick<SqliteErrorEventsRepositoryAdapter, "upsertMany">>;
+type ErrorIssuesRepository = Pick<SqliteErrorIssuesRepositoryAdapter, "upsertMany">;
+type ErrorEventsRepository = Pick<SqliteErrorEventsRepositoryAdapter, "upsertMany">;
 
-interface CustomPluginSyncCapabilities {
+interface CustomConnectorSyncCapabilities {
   issueAction: "listIssues" | "queryIssues";
   hasListIssueEvents: boolean;
 }
 
-interface CustomPluginIssueContext {
+interface CustomConnectorIssueContext {
   issue: ErrorIssue;
   externalIssueId: string;
   title: string;
@@ -58,13 +57,13 @@ interface CustomPluginIssueContext {
   lastSeen: string;
 }
 
-const MAX_GENERIC_PLUGIN_ISSUE_PAGES = 10;
-const MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE = 100;
-const MAX_GENERIC_PLUGIN_EVENT_PAGES_PER_ISSUE = 10;
+const MAX_GENERIC_CONNECTOR_ISSUE_PAGES = 10;
+const MAX_GENERIC_CONNECTOR_ISSUES_PER_PAGE = 100;
+const MAX_GENERIC_CONNECTOR_EVENT_PAGES_PER_ISSUE = 10;
 const ISSUE_EVENT_SYNC_CONCURRENCY = 6;
 const POSTHOG_SYNC_LOOKBACK_MS = 60 * 60 * 1000;
 const SENTRY_INITIAL_SYNC_LOOKBACK_MS = 24 * 60 * 60 * 1000;
-const GENERIC_PLUGIN_INITIAL_SYNC_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const GENERIC_CONNECTOR_INITIAL_SYNC_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 async function mapWithConcurrency<T, R>(
   items: readonly T[],
@@ -228,7 +227,7 @@ function toIsoOrNow(value: unknown): string {
   return new Date().toISOString();
 }
 
-function readPluginExternalId(record: ExternalPayloadRecord): string | null {
+function readConnectorExternalId(record: ExternalPayloadRecord): string | null {
   return (
     readOptionalString(record.externalIssueId) ??
     readOptionalString(record.issueId) ??
@@ -240,13 +239,13 @@ function readPluginExternalId(record: ExternalPayloadRecord): string | null {
   );
 }
 
-function readCustomPluginSyncSince(source: ErrorSource): string | undefined {
+function readCustomConnectorSyncSince(source: ErrorSource): string | undefined {
   if (source.lastSyncAt === null) {
     if (source.sourceType === "sentry") {
       return new Date(Date.now() - SENTRY_INITIAL_SYNC_LOOKBACK_MS).toISOString();
     }
 
-    return new Date(Date.now() - GENERIC_PLUGIN_INITIAL_SYNC_LOOKBACK_MS).toISOString();
+    return new Date(Date.now() - GENERIC_CONNECTOR_INITIAL_SYNC_LOOKBACK_MS).toISOString();
   }
 
   if (source.sourceType !== "posthog") {
@@ -261,7 +260,7 @@ function readCustomPluginSyncSince(source: ErrorSource): string | undefined {
   return new Date(timestamp - POSTHOG_SYNC_LOOKBACK_MS).toISOString();
 }
 
-function readPluginProjectIdentifier(
+function readConnectorProjectIdentifier(
   record: ExternalPayloadRecord,
 ): string | null {
   const direct =
@@ -280,7 +279,7 @@ function readPluginProjectIdentifier(
   );
 }
 
-function readPluginRelease(record: ExternalPayloadRecord): string | null {
+function readConnectorRelease(record: ExternalPayloadRecord): string | null {
   const direct = readOptionalString(record.release);
   if (direct !== null) {
     return direct;
@@ -289,7 +288,7 @@ function readPluginRelease(record: ExternalPayloadRecord): string | null {
   return readRecordString(readRecord(record.release), "version");
 }
 
-function readPluginNumericCount(value: unknown): number | null {
+function readConnectorNumericCount(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return Math.trunc(value);
   }
@@ -304,7 +303,7 @@ function readPluginNumericCount(value: unknown): number | null {
   return null;
 }
 
-function readPluginBoolean(value: unknown): boolean | null {
+function readConnectorBoolean(value: unknown): boolean | null {
   if (typeof value === "boolean") {
     return value;
   }
@@ -312,7 +311,7 @@ function readPluginBoolean(value: unknown): boolean | null {
   return null;
 }
 
-function readPluginIssueTimestamp(
+function readConnectorIssueTimestamp(
   record: ExternalPayloadRecord,
   fallback: string,
 ): string {
@@ -328,7 +327,7 @@ function readPluginIssueTimestamp(
   );
 }
 
-function readPluginEventTimestamp(
+function readConnectorEventTimestamp(
   record: ExternalPayloadRecord,
   fallback: string,
 ): string {
@@ -365,7 +364,7 @@ export class ErrorSourceSyncService {
     private readonly sourcesRepository: ErrorSourcesRepository,
     private readonly issuesRepository: ErrorIssuesRepository,
     private readonly eventsRepository: ErrorEventsRepository,
-    private readonly pluginRuntime: DesktopPluginRuntimeService = createDesktopNodePluginRuntimeService(),
+    private readonly connectorRuntime: DesktopConnectorRuntimeService = createDesktopNodeConnectorRuntimeService(),
     private readonly credentialsStore?: ErrorSourceCredentialsStore,
   ) {}
 
@@ -402,15 +401,11 @@ export class ErrorSourceSyncService {
         const result = await this.syncSource(source, signal);
         results.push(result);
       } catch (error) {
-        let message = String(error);
-        if (error instanceof Error) {
-          message = error.message;
-        }
         results.push({
           sourceId: source.id,
           syncedIssues: 0,
           syncedEvents: 0,
-          error: message,
+          error: getErrorMessage(error),
         });
       }
     }
@@ -434,12 +429,9 @@ export class ErrorSourceSyncService {
     });
 
     try {
-      return await this.syncCustomPluginSource(source, signal);
+      return await this.syncCustomConnectorSource(source, signal);
     } catch (error) {
-      let message = String(error);
-      if (error instanceof Error) {
-        message = error.message;
-      }
+      const message = getErrorMessage(error);
       log.error("[sync] failed", {
         id: source.id,
         elapsedMs: formatElapsedMs(syncStartMs),
@@ -449,27 +441,29 @@ export class ErrorSourceSyncService {
         id: source.id,
         lastSyncStatus: "failed",
         lastSyncError: message,
+      }).catch((updateError: unknown) => {
+        log.error("[sync] could not save the failed status", { id: source.id }, updateError);
       });
       throw error;
     }
   }
 
-  private readCustomPluginSyncCapabilities(
+  private readCustomConnectorSyncCapabilities(
     source: ErrorSource,
-    pluginId: string,
-  ): CustomPluginSyncCapabilities {
-    const plugin = this.pluginRuntime.getPlugin(pluginId);
-    if (plugin?.metadata?.dataSource?.sourceType !== source.sourceType) {
+    connectorId: string,
+  ): CustomConnectorSyncCapabilities {
+    const connector = this.connectorRuntime.getConnector(connectorId);
+    if (connector?.metadata?.dataSource?.sourceType !== source.sourceType) {
       throw new Error(
-        `Error source plugin "${pluginId}" does not match source type ${source.sourceType}`,
+        `Error source connector "${connectorId}" does not match source type ${source.sourceType}`,
       );
     }
 
-    const hasListIssues = hasErrorSourceProviderAction(plugin, "listIssues");
-    const hasQueryIssues = hasErrorSourceProviderAction(plugin, "queryIssues");
+    const hasListIssues = hasErrorSourceProviderAction(connector, "listIssues");
+    const hasQueryIssues = hasErrorSourceProviderAction(connector, "queryIssues");
     if (!hasListIssues && !hasQueryIssues) {
       throw new Error(
-        `Error source plugin "${pluginId}" does not declare listIssues or queryIssues`,
+        `Error source connector "${connectorId}" does not declare listIssues or queryIssues`,
       );
     }
 
@@ -481,15 +475,15 @@ export class ErrorSourceSyncService {
     return {
       issueAction,
       hasListIssueEvents: hasErrorSourceProviderAction(
-        plugin,
+        connector,
         "listIssueEvents",
       ),
     };
   }
 
-  private async fetchCustomPluginIssuePage(args: {
+  private async fetchCustomConnectorIssuePage(args: {
     source: ErrorSource;
-    pluginId: string;
+    connectorId: string;
     auth: JsonInputObject;
     issueAction: "listIssues" | "queryIssues";
     cursor: string | undefined;
@@ -500,19 +494,19 @@ export class ErrorSourceSyncService {
   }) {
     args.signal?.throwIfAborted();
     const pageStartMs = Date.now();
-    const result = await this.pluginRuntime.executeAction({
-      pluginId: args.pluginId,
+    const result = await this.connectorRuntime.executeAction({
+      connectorId: args.connectorId,
       actionId: resolveErrorSourceProviderActionId({
-        runtime: this.pluginRuntime,
-        pluginId: args.pluginId,
+        runtime: this.connectorRuntime,
+        connectorId: args.connectorId,
         sourceType: args.source.sourceType,
         action: args.issueAction,
       }),
       auth: args.auth,
-      input: buildGenericPluginQueryInput({
+      input: buildGenericConnectorQueryInput({
         source: args.source,
         query: "*",
-        limit: MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE,
+        limit: MAX_GENERIC_CONNECTOR_ISSUES_PER_PAGE,
         cursor: args.cursor,
         since: args.since,
         until: args.until,
@@ -521,18 +515,18 @@ export class ErrorSourceSyncService {
 
     if (!result.ok) {
       throw new Error(
-        `Plugin "${args.pluginId}" failed to list issues for source sync: ${result.summary}`,
+        `Connector "${args.connectorId}" failed to list issues for source sync: ${result.summary}`,
       );
     }
 
-    const page = readPluginIssueBatch(result.data);
+    const page = readConnectorIssueBatch(result.data);
     if (page === null) {
       throw new Error(
-        `Plugin "${args.pluginId}" returned an invalid issue batch for source sync`,
+        `Connector "${args.connectorId}" returned an invalid issue batch for source sync`,
       );
     }
 
-    log.info("[sync] pluginListIssues", {
+    log.info("[sync] connectorListIssues", {
       id: args.source.id,
       page: args.pageCount,
       returned: page.issues.length,
@@ -542,7 +536,7 @@ export class ErrorSourceSyncService {
     return page;
   }
 
-  private prepareCustomPluginIssue(
+  private prepareCustomConnectorIssue(
     source: ErrorSource,
     issueRecord: ExternalPayloadRecord,
     syncStartedAt: string,
@@ -554,7 +548,7 @@ export class ErrorSourceSyncService {
     lastSeen: string;
     issueRecord: ExternalPayloadRecord;
   } | null {
-    const externalIssueId = readPluginExternalId(issueRecord);
+    const externalIssueId = readConnectorExternalId(issueRecord);
     if (externalIssueId === null) return null;
 
     const title =
@@ -565,7 +559,7 @@ export class ErrorSourceSyncService {
     const level = readOptionalString(issueRecord.level) ?? "error";
     if (!shouldIngestByThreshold(level, source.logLevelThreshold)) return null;
 
-    const firstSeen = readPluginIssueTimestamp(issueRecord, syncStartedAt);
+    const firstSeen = readConnectorIssueTimestamp(issueRecord, syncStartedAt);
     const lastSeen = toIsoOrNow(
       issueRecord.lastSeen ??
         issueRecord.last_seen ??
@@ -584,48 +578,42 @@ export class ErrorSourceSyncService {
       culprit: readOptionalString(issueRecord.culprit),
       type: readOptionalString(issueRecord.type),
       metadata: readRecord(issueRecord.metadata),
-      projectIdentifier: readPluginProjectIdentifier(issueRecord),
+      projectIdentifier: readConnectorProjectIdentifier(issueRecord),
       level,
       status:
         readOptionalString(issueRecord.status) ??
         readOptionalString(issueRecord.state) ??
         "unresolved",
-      isUnhandled: readPluginBoolean(issueRecord.isUnhandled),
+      isUnhandled: readConnectorBoolean(issueRecord.isUnhandled),
       firstSeen,
       lastSeen,
       eventCount:
-        readPluginNumericCount(issueRecord.eventCount ?? issueRecord.count) ??
+        readConnectorNumericCount(issueRecord.eventCount ?? issueRecord.count) ??
         1,
-      userCount: readPluginNumericCount(issueRecord.userCount),
+      userCount: readConnectorNumericCount(issueRecord.userCount),
       tags,
       environment:
         readOptionalString(issueRecord.environment) ??
         extractTagValue(tags, "environment"),
       release:
-        readPluginRelease(issueRecord) ?? extractTagValue(tags, "release"),
+        readConnectorRelease(issueRecord) ?? extractTagValue(tags, "release"),
       platform: readOptionalString(issueRecord.platform) ?? source.sourceType,
       additionalMetadata: issueRecord,
     };
     return { input, externalIssueId, title, tags, lastSeen, issueRecord };
   }
 
-  private async upsertCustomPluginIssuePage(
+  private async upsertCustomConnectorIssuePage(
     source: ErrorSource,
     issueRecords: readonly ExternalPayloadRecord[],
     syncStartedAt: string,
-  ): Promise<Array<{ issueContext: CustomPluginIssueContext; issueRecord: ExternalPayloadRecord }>> {
+  ): Promise<Array<{ issueContext: CustomConnectorIssueContext; issueRecord: ExternalPayloadRecord }>> {
     const prepared = issueRecords
-      .map((issueRecord) => this.prepareCustomPluginIssue(source, issueRecord, syncStartedAt))
+      .map((issueRecord) => this.prepareCustomConnectorIssue(source, issueRecord, syncStartedAt))
       .filter((item): item is NonNullable<typeof item> => item !== null);
     if (prepared.length === 0) return [];
 
-    let issues: ErrorIssue[];
-    if (this.issuesRepository.upsertMany !== undefined) {
-      issues = await this.issuesRepository.upsertMany(prepared.map((item) => item.input));
-    } else {
-      issues = [];
-      for (const item of prepared) issues.push(await this.issuesRepository.upsert(item.input));
-    }
+    const issues = await this.issuesRepository.upsertMany(prepared.map((item) => item.input));
 
     return prepared.map((item, index) => ({
       issueContext: {
@@ -639,7 +627,7 @@ export class ErrorSourceSyncService {
     }));
   }
 
-  private prepareListedCustomPluginEvent(args: {
+  private prepareListedCustomConnectorEvent(args: {
     source: ErrorSource;
     issue: ErrorIssue;
     eventRecord: ExternalPayloadRecord;
@@ -655,7 +643,7 @@ export class ErrorSourceSyncService {
     }
 
     const externalEventId =
-      readPluginExternalId(args.eventRecord) ??
+      readConnectorExternalId(args.eventRecord) ??
       `${args.externalIssueId}:event:${String(args.syncedEvents + 1)}`;
     const parsedEventTags = parseIssueTags(args.eventRecord.tags);
     const exception = extractException(args.eventRecord);
@@ -666,7 +654,7 @@ export class ErrorSourceSyncService {
       contexts,
       breadcrumbs,
     );
-    const eventTimestamp = readPluginEventTimestamp(
+    const eventTimestamp = readConnectorEventTimestamp(
       args.eventRecord,
       args.lastSeen,
     );
@@ -681,7 +669,7 @@ export class ErrorSourceSyncService {
       extractTagValue(parsedEventTags, "environment") ??
       args.issue.environment;
     const release =
-      readPluginRelease(args.eventRecord) ??
+      readConnectorRelease(args.eventRecord) ??
       extractTagValue(parsedEventTags, "release") ??
       args.issue.release;
     const serverName =
@@ -727,11 +715,11 @@ export class ErrorSourceSyncService {
     };
   }
 
-  private async syncListedCustomPluginIssueEvents(args: {
+  private async syncListedCustomConnectorIssueEvents(args: {
     source: ErrorSource;
-    pluginId: string;
+    connectorId: string;
     auth: JsonInputObject;
-    issueContext: CustomPluginIssueContext;
+    issueContext: CustomConnectorIssueContext;
     since: string | undefined;
     until: string;
     signal: AbortSignal | undefined;
@@ -743,21 +731,21 @@ export class ErrorSourceSyncService {
 
     while (
       eventsHasMore &&
-      eventPageCount < MAX_GENERIC_PLUGIN_EVENT_PAGES_PER_ISSUE
+      eventPageCount < MAX_GENERIC_CONNECTOR_EVENT_PAGES_PER_ISSUE
     ) {
       eventPageCount += 1;
-      const eventPage = await this.listCustomPluginIssueEventsPage(
+      const eventPage = await this.listCustomConnectorIssueEventsPage(
         args,
         eventCursor,
         eventPageCount,
       );
       eventsHasMore = eventPage.hasMore && eventPage.events.length > 0;
       eventCursor = eventPage.nextCursor;
-      syncedEvents = await this.syncCustomPluginEventPage(args, eventPage.events, syncedEvents);
+      syncedEvents = await this.syncCustomConnectorEventPage(args, eventPage.events, syncedEvents);
 
       if (
         eventPage.nextCursor === undefined &&
-        eventPage.events.length < MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE
+        eventPage.events.length < MAX_GENERIC_CONNECTOR_ISSUES_PER_PAGE
       ) {
         eventsHasMore = false;
       }
@@ -765,19 +753,19 @@ export class ErrorSourceSyncService {
 
     if (eventsHasMore) {
       throw new Error(
-        `Plugin sync reached the ${String(MAX_GENERIC_PLUGIN_EVENT_PAGES_PER_ISSUE)} event page limit before all events were fetched.`,
+        `Connector sync reached the ${String(MAX_GENERIC_CONNECTOR_EVENT_PAGES_PER_ISSUE)} event page limit before all events were fetched.`,
       );
     }
 
     return syncedEvents;
   }
 
-  private async listCustomPluginIssueEventsPage(
+  private async listCustomConnectorIssueEventsPage(
     args: {
       source: ErrorSource;
-      pluginId: string;
+      connectorId: string;
       auth: JsonInputObject;
-      issueContext: CustomPluginIssueContext;
+      issueContext: CustomConnectorIssueContext;
       since: string | undefined;
       until: string;
       signal: AbortSignal | undefined;
@@ -787,20 +775,20 @@ export class ErrorSourceSyncService {
   ) {
     args.signal?.throwIfAborted();
     const eventPageStartMs = Date.now();
-    const eventResult = await this.pluginRuntime.executeAction({
-        pluginId: args.pluginId,
+    const eventResult = await this.connectorRuntime.executeAction({
+        connectorId: args.connectorId,
         actionId: resolveErrorSourceProviderActionId({
-          runtime: this.pluginRuntime,
-          pluginId: args.pluginId,
+          runtime: this.connectorRuntime,
+          connectorId: args.connectorId,
           sourceType: args.source.sourceType,
           action: "listIssueEvents",
         }),
         auth: args.auth,
         input: {
-          ...buildGenericPluginQueryInput({
+          ...buildGenericConnectorQueryInput({
             source: args.source,
             query: "*",
-            limit: MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE,
+            limit: MAX_GENERIC_CONNECTOR_ISSUES_PER_PAGE,
             since: args.since,
             until: args.until,
           }),
@@ -810,14 +798,14 @@ export class ErrorSourceSyncService {
     }, { signal: args.signal });
     if (!eventResult.ok) {
       throw new Error(
-        `Plugin "${args.pluginId}" failed to list issue events for source sync: ${eventResult.summary}`,
+        `Connector "${args.connectorId}" failed to list issue events for source sync: ${eventResult.summary}`,
       );
     }
-    const eventPage = readPluginEventBatch(eventResult.data);
+    const eventPage = readConnectorEventBatch(eventResult.data);
     if (eventPage === null) {
-      throw new Error(`Plugin "${args.pluginId}" returned an invalid event batch for source sync`);
+      throw new Error(`Connector "${args.connectorId}" returned an invalid event batch for source sync`);
     }
-    log.info("[sync] pluginListIssueEvents", {
+    log.info("[sync] connectorListIssueEvents", {
       id: args.source.id,
       issue: args.issueContext.externalIssueId,
       page: pageCount,
@@ -829,23 +817,18 @@ export class ErrorSourceSyncService {
   }
 
   private async persistEventsBatch(inputs: readonly UpsertErrorEventInput[]): Promise<void> {
-    if (inputs.length === 0) return;
-    if (this.eventsRepository.upsertMany !== undefined) {
-      await this.eventsRepository.upsertMany(inputs);
-      return;
-    }
-    for (const input of inputs) await this.eventsRepository.upsert(input);
+    if (inputs.length > 0) await this.eventsRepository.upsertMany(inputs);
   }
 
-  private async syncCustomPluginEventPage(
-    args: { source: ErrorSource; issueContext: CustomPluginIssueContext },
+  private async syncCustomConnectorEventPage(
+    args: { source: ErrorSource; issueContext: CustomConnectorIssueContext },
     eventRecords: ExternalPayloadRecord[],
     syncedEvents: number,
   ): Promise<number> {
     let nextSyncedEvents = syncedEvents;
     const batch: UpsertErrorEventInput[] = [];
     for (const eventRecord of eventRecords) {
-      const prepared = this.prepareListedCustomPluginEvent({
+      const prepared = this.prepareListedCustomConnectorEvent({
         source: args.source,
         issue: args.issueContext.issue,
         eventRecord,
@@ -863,9 +846,9 @@ export class ErrorSourceSyncService {
     return nextSyncedEvents;
   }
 
-  private buildSyntheticCustomPluginEvent(
+  private buildSyntheticCustomConnectorEvent(
     source: ErrorSource,
-    issueContext: CustomPluginIssueContext,
+    issueContext: CustomConnectorIssueContext,
     issueRecord: ExternalPayloadRecord,
   ): UpsertErrorEventInput {
     const syntheticEventId =
@@ -900,7 +883,7 @@ export class ErrorSourceSyncService {
       userContext: readRecord(issueRecord.user),
       requestContext: readRecord(issueRecord.request),
       environment,
-      release: readPluginRelease(issueRecord),
+      release: readConnectorRelease(issueRecord),
       serverName,
       traceId: readOptionalString(issueRecord.traceId),
       requestId: readOptionalString(issueRecord.requestId),
@@ -911,11 +894,11 @@ export class ErrorSourceSyncService {
 
   private async syncCollectedIssueEvents(args: {
     source: ErrorSource;
-    pluginId: string;
+    connectorId: string;
     auth: JsonInputObject;
     hasListIssueEvents: boolean;
     collectedIssues: {
-      issueContext: CustomPluginIssueContext;
+      issueContext: CustomConnectorIssueContext;
       issueRecord: ExternalPayloadRecord;
     }[];
     since: string | undefined;
@@ -924,7 +907,7 @@ export class ErrorSourceSyncService {
   }): Promise<number> {
     if (!args.hasListIssueEvents) {
       const syntheticEvents = args.collectedIssues.map(({ issueContext, issueRecord }) =>
-        this.buildSyntheticCustomPluginEvent(args.source, issueContext, issueRecord),
+        this.buildSyntheticCustomConnectorEvent(args.source, issueContext, issueRecord),
       );
       await this.persistEventsBatch(syntheticEvents);
       return syntheticEvents.length;
@@ -937,9 +920,9 @@ export class ErrorSourceSyncService {
       args.collectedIssues,
       ISSUE_EVENT_SYNC_CONCURRENCY,
       ({ issueContext }) =>
-        this.syncListedCustomPluginIssueEvents({
+        this.syncListedCustomConnectorIssueEvents({
           source: args.source,
-          pluginId: args.pluginId,
+          connectorId: args.connectorId,
           auth: args.auth,
           issueContext,
           since: args.since,
@@ -953,43 +936,43 @@ export class ErrorSourceSyncService {
     return counts.reduce((total, count) => total + count, 0);
   }
 
-  private async syncCustomPluginSource(
+  private async syncCustomConnectorSource(
     source: ErrorSource,
     signal?: AbortSignal,
   ): Promise<{ sourceId: string; syncedIssues: number; syncedEvents: number }> {
-    const pluginId = readSourcePluginId(source);
-    const capabilities = this.readCustomPluginSyncCapabilities(
+    const connectorId = readSourceConnectorId(source);
+    const capabilities = this.readCustomConnectorSyncCapabilities(
       source,
-      pluginId,
+      connectorId,
     );
     const accessTokenRef = await refreshSourceAccessToken({
       source,
       sourcesRepository: this.sourcesRepository,
-      pluginRuntime: this.pluginRuntime,
+      connectorRuntime: this.connectorRuntime,
       credentialsStore: this.credentialsStore,
       signal,
     });
     const refreshedSource = { ...source, accessTokenRef };
-    const auth = await buildPluginAuthFromSource(
+    const auth = await buildConnectorAuthFromSource(
       refreshedSource,
-      this.pluginRuntime,
+      this.connectorRuntime,
     );
     const syncStartedAt = new Date().toISOString();
-    const since = readCustomPluginSyncSince(source);
+    const since = readCustomConnectorSyncSince(source);
     const until = syncStartedAt;
     let cursor: string | undefined;
     let pageCount = 0;
     let hasMore = true;
     const collectedIssues = new Map<
       string,
-      { issueContext: CustomPluginIssueContext; issueRecord: ExternalPayloadRecord }
+      { issueContext: CustomConnectorIssueContext; issueRecord: ExternalPayloadRecord }
     >();
 
-    while (hasMore && pageCount < MAX_GENERIC_PLUGIN_ISSUE_PAGES) {
+    while (hasMore && pageCount < MAX_GENERIC_CONNECTOR_ISSUE_PAGES) {
       pageCount += 1;
-      const page = await this.fetchCustomPluginIssuePage({
+      const page = await this.fetchCustomConnectorIssuePage({
         source,
-        pluginId,
+        connectorId,
         auth,
         issueAction: capabilities.issueAction,
         cursor,
@@ -1001,21 +984,13 @@ export class ErrorSourceSyncService {
       hasMore = page.hasMore;
       cursor = page.nextCursor;
 
-      const syncedPageIssues = await this.upsertCustomPluginIssuePage(
+      const syncedPageIssues = await this.upsertCustomConnectorIssuePage(
         source,
         page.issues,
         syncStartedAt,
       );
       for (const entry of syncedPageIssues) {
         collectedIssues.set(entry.issueContext.externalIssueId, entry);
-      }
-
-      if (
-        page.nextCursor === undefined &&
-        !page.hasMore &&
-        page.issues.length < MAX_GENERIC_PLUGIN_ISSUES_PER_PAGE
-      ) {
-        hasMore = false;
       }
     }
 
@@ -1024,13 +999,13 @@ export class ErrorSourceSyncService {
     // after every issue page has been collected.
     if (hasMore) {
       throw new Error(
-        `Plugin sync reached the ${String(MAX_GENERIC_PLUGIN_ISSUE_PAGES)} page limit before all issues were fetched.`,
+        `Connector sync reached the ${String(MAX_GENERIC_CONNECTOR_ISSUE_PAGES)} page limit before all issues were fetched.`,
       );
     }
 
     const syncedEvents = await this.syncCollectedIssueEvents({
       source,
-      pluginId,
+      connectorId,
       auth,
       hasListIssueEvents: capabilities.hasListIssueEvents,
       collectedIssues: [...collectedIssues.values()],

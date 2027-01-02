@@ -12,6 +12,7 @@ import {
   type ClaudeSdkQuery,
   type ClaudeSdkSession,
 } from '@bitsentry-ce/agent-providers/claude'
+import type { ProviderDebugRecorder } from '@bitsentry-ce/agent-providers'
 import type { ZodRawShape } from 'zod'
 import type { McpSdkServerConfigWithInstance, SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import type { JsonObject } from './json.types.js'
@@ -19,9 +20,8 @@ import {
   getHostTools,
   type HostToolContext,
 } from '@bitsentry-ce/core/features/agent-runtime'
-import type { CodingAgentsDebugRecorder } from './coding-agents-debug-recorder.js'
 import { HOST_MCP_SERVER_NAME } from './host-mcp-server.service.js'
-import { createHostToolCore } from './createHostToolCore.js'
+import { callHostTool, hostToolCatalogFor } from './host-tool-core.js'
 import { createClaudeCodeSubscriptionEnv } from './createClaudeCodeSubscriptionEnv.js'
 import { codingAgentsLogger as log } from './logger.js'
 import { buildRunbookOnlyScope, scopeOptionsFor } from './runbook-only-scope.js'
@@ -55,7 +55,7 @@ export interface ClaudeCodeExecutionOptions {
   hostToolContext?: HostToolContext
   systemPrompt?: string
   onDelta?: (delta: LocalAiStreamDelta) => void
-  debug?: CodingAgentsDebugRecorder
+  debug?: ProviderDebugRecorder
 }
 
 export const CLAUDE_HOST_MCP_ALLOWED_TOOLS = getHostTools().map(
@@ -66,9 +66,12 @@ export function resolveClaudeAllowedTools(
   accessLevel: ClaudeCodeAccessLevel,
   includeHostTools: boolean,
   explicitlyAllowedTools?: string[],
+  hostToolNames?: readonly string[],
 ): string[] | undefined {
   const allowedTools = explicitlyAllowedTools ?? resolveDefaultClaudeAllowedTools(accessLevel)
-  return includeHostTools ? [...CLAUDE_HOST_MCP_ALLOWED_TOOLS] : allowedTools
+  if (!includeHostTools) return allowedTools
+  if (hostToolNames === undefined) return [...CLAUDE_HOST_MCP_ALLOWED_TOOLS]
+  return hostToolNames.map((toolName) => `mcp__${HOST_MCP_SERVER_NAME}__${toolName}`)
 }
 
 export type ClaudeSdkMcpServerFactory = {
@@ -103,33 +106,42 @@ function isClaudeSdkMcpServerFactory(value: unknown): value is ClaudeSdkMcpServe
     'createSdkMcpServer' in value && typeof value.createSdkMcpServer === 'function'
 }
 
-async function createClaudeHostMcpServer(context: HostToolContext): Promise<McpSdkServerConfigWithInstance> {
+async function createClaudeHostMcpServer(
+  context: HostToolContext,
+): Promise<{ server: McpSdkServerConfigWithInstance; toolNames: readonly string[] }> {
   const sdkModule: unknown = testClaudeSdkMcpServerFactory ?? await import('@anthropic-ai/claude-agent-sdk')
   if (!isClaudeSdkMcpServerFactory(sdkModule)) {
     throw new Error('The Claude Agent SDK does not provide its MCP server factory.')
   }
   const sdk = sdkModule
-  const hostTools = createHostToolCore(context)
-  const tools = hostTools.tools.map((hostTool) => sdk.tool(
+  const hostTools = [...hostToolCatalogFor(context).tools.values()]
+  const toolNames = hostTools.map((hostTool) => hostTool.name)
+  const tools = hostTools.map((hostTool) => sdk.tool(
     hostTool.name,
     hostTool.description,
-    hostTools.inputSchemaFor(hostTool).shape,
-    async (args) => await hostTools.call(hostTool.name, args),
+    hostTool.schema.shape,
+    async (args) => await callHostTool(context, undefined, hostTool.name, args),
   ))
   log.info('[claude-code-provider] configured host tools', {
     agentSessionId: context.session.id,
-    toolNames: hostTools.tools.map((hostTool) => hostTool.name),
+    toolNames,
   })
-  return sdk.createSdkMcpServer({
-    name: HOST_MCP_SERVER_NAME,
-    version: '1.0.0',
-    tools,
-    alwaysLoad: true,
-  })
+  return {
+    server: sdk.createSdkMcpServer({
+      name: HOST_MCP_SERVER_NAME,
+      version: '1.0.0',
+      tools,
+      alwaysLoad: true,
+    }),
+    toolNames,
+  }
 }
 
 const RESTRICTED_INCIDENT_TOOL_MESSAGE =
   'This incident chat can only use BitSentry runbook tools. You cannot directly use shell, file, or web tools here, but you can propose operator-reviewed runbooks that contain those actions.'
+
+const RESTRICTED_RUNBOOK_STEP_TOOL_MESSAGE =
+  'This runbook step can only use BitSentry external MCP tools. You cannot directly use built-in shell, file, or web tools here.'
 
 async function loadDesktopClaudeSdkQuery(): Promise<ClaudeSdkQuery> {
   const sdk = await import('@anthropic-ai/claude-agent-sdk')
@@ -140,40 +152,49 @@ export async function executeClaudeCode(
   options: ClaudeCodeExecutionOptions,
 ): Promise<LocalAiExecutionResult> {
   const effectiveAccessLevel = options.accessLevel ?? DEFAULT_CLAUDE_CODE_ACCESS_LEVEL
-  let mcpServer: McpSdkServerConfigWithInstance | undefined
+  let mcpResult: { server: McpSdkServerConfigWithInstance; toolNames: readonly string[] } | undefined
   if (options.hostToolContext !== undefined) {
-    mcpServer = await createClaudeHostMcpServer(options.hostToolContext)
+    mcpResult = await createClaudeHostMcpServer(options.hostToolContext)
   }
   const allowedTools = resolveClaudeAllowedTools(
     effectiveAccessLevel,
-    mcpServer !== undefined,
+    mcpResult !== undefined,
     options.allowedTools,
+    mcpResult?.toolNames,
   )
   let runbookOnlyScope: string | undefined
-  if (mcpServer !== undefined) {
-    runbookOnlyScope = buildRunbookOnlyScope(scopeOptionsFor(options.hostToolContext?.session))
+  if (mcpResult !== undefined) {
+    runbookOnlyScope = buildRunbookOnlyScope(
+      scopeOptionsFor(options.hostToolContext?.session, options.hostToolContext),
+    )
   }
   const systemPrompt = [options.systemPrompt, runbookOnlyScope]
     .filter((segment): segment is string => segment !== undefined && segment.trim().length > 0)
     .join('\n\n')
+  let restrictedToolDeniedMessage: string | undefined
+  if (options.hostToolContext !== undefined) {
+    restrictedToolDeniedMessage = RESTRICTED_INCIDENT_TOOL_MESSAGE
+    if (options.hostToolContext.toolProfile === 'runbook_step') {
+      restrictedToolDeniedMessage = RESTRICTED_RUNBOOK_STEP_TOOL_MESSAGE
+    }
+  }
 
   return runClaudeCodeEngine({
     prompt: options.prompt,
     binaryPath: options.binaryPath,
     abortController: options.abortController,
     // Keep incident chats in a neutral scratch directory (engine creates & cleans it when cwd is undefined).
-    cwd: mcpServer === undefined ? options.cwd : undefined,
+    cwd: mcpResult === undefined ? options.cwd : undefined,
     model: options.model,
     accessLevel: effectiveAccessLevel,
     maxTurns: options.maxTurns,
     effort: options.effort,
     contextWindow: options.contextWindow,
     allowedTools,
-    mcpServers: mcpServer === undefined ? undefined : { [HOST_MCP_SERVER_NAME]: mcpServer },
-    restrictToMcpTools: mcpServer !== undefined,
+    mcpServers: mcpResult === undefined ? undefined : { [HOST_MCP_SERVER_NAME]: mcpResult.server },
+    restrictToMcpTools: mcpResult !== undefined,
     systemPrompt: systemPrompt.length > 0 ? systemPrompt : undefined,
-    restrictedToolDeniedMessage:
-      options.hostToolContext === undefined ? undefined : RESTRICTED_INCIDENT_TOOL_MESSAGE,
+    restrictedToolDeniedMessage,
     env: createClaudeCodeSubscriptionEnv(process.env),
     loadQuery: loadDesktopClaudeSdkQuery,
     onDelta: options.onDelta,

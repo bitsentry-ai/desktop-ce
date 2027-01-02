@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 import { createDesktopIpcPayloadValidator } from '@bitsentry-ce/core/features/desktop/desktop-ipc'
 
-import { integrationConnectionInputSchema } from '@bitsentry-ce/core/features/plugins'
+import { connectorConnectionInputSchema } from '@bitsentry-ce/core/features/connectors'
 
 function createValidator() {
   const looseObjectSchema = z.looseObject({})
@@ -51,23 +51,23 @@ describe('desktop IPC payload validation', () => {
   const connection = {
     id: '03f0c4d7-5b82-4692-af7d-6434ed66e793',
     name: 'GitHub',
-    pluginId: 'github',
+    connectorId: 'github',
     enabled: true,
     auth: {},
     config: settings,
   }
 
   it('requires wire JSON in the HTTP connection contract', () => {
-    expect(integrationConnectionInputSchema.safeParse(connection).success).toBe(false)
-    expect(integrationConnectionInputSchema.safeParse(JSON.parse(JSON.stringify(connection))).success).toBe(true)
+    expect(connectorConnectionInputSchema.safeParse(connection).success).toBe(false)
+    expect(connectorConnectionInputSchema.safeParse(JSON.parse(JSON.stringify(connection))).success).toBe(true)
   })
 
-  const source = { pluginId: 'github', sourceType: 'github', setupValues: settings }
+  const source = { connectorId: 'github', sourceType: 'github', setupValues: settings }
   const configuration = { configuration: settings, additionalMetadata: settings }
   it.each([
-    ['plugins:updateStoredAuth', { pluginId: 'github', auth: settings }],
-    ['plugins:execute', { pluginId: 'github', actionId: 'query', auth: settings, input: settings }],
-    ['plugins:saveConnection', connection],
+    ['connectors:updateStoredAuth', { connectorId: 'github', auth: settings }],
+    ['connectors:execute', { connectorId: 'github', actionId: 'query', auth: settings, input: settings }],
+    ['connectors:saveConnection', connection],
     ['errorSources:create', { ...source, ...configuration, name: 'GitHub' }],
     ['errorSources:update', { id: 'source', setupValues: settings, ...configuration }],
     ['errorSources:initiateOAuth', source],
@@ -135,19 +135,19 @@ describe('desktop IPC payload validation', () => {
     ).toThrow()
   })
 
-  it('accepts first-party plugin source types for error source probes', () => {
+  it('accepts first-party connector source types for error source probes', () => {
     const validate = createValidator()
 
     expect(
       validate('errorSources:probeConnection', {
-        pluginId: 'github',
+        connectorId: 'github',
         sourceType: 'github',
         setupValues: {
           accessToken: 'github-token',
         },
       }),
     ).toMatchObject({
-      pluginId: 'github',
+      connectorId: 'github',
       sourceType: 'github',
       setupValues: {
         accessToken: 'github-token',

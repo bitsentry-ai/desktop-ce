@@ -1,4 +1,4 @@
-import { CE_QUERY_KEY_PREFIX } from "../../services/ceQueryKeyPrefix";
+import { queryKeys } from "../../services/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -8,21 +8,16 @@ import {
   modelCatalogProviderKeySchema,
   type ModelCatalogProviderKey,
 } from "@bitsentry-ce/core/features/llm/modelCatalog";
-import type { DesktopRpcChannel } from "@bitsentry-ce/core/features/desktop/desktop-ipc-contract";
 import type {
   ErrorSourceRow,
   LLMProviderDto,
-  PluginDescriptor,
+  ConnectorDescriptor,
   RunbookLlmProviderKey,
 } from "../../services/contracts";
 import { LLM_PROVIDER_META } from "../../services/llm-provider-meta";
 import type { LlmModelOption } from "./RunbookActionFieldShared";
+import type { DesktopIpcInvoke } from "./types";
 import { useDesktopProviderConfigs, type DesktopProviderConfigMap } from "../useDesktopProviderConfigs";
-
-type DesktopIpcInvoke = <T>(
-  channel: DesktopRpcChannel,
-  payload?: unknown,
-) => Promise<T>;
 
 const resourceOptions = { retry: false, staleTime: Infinity, networkMode: "always" } as const;
 
@@ -75,15 +70,16 @@ export function useRunbookResourceData({
 }: {
   ipcInvoke: DesktopIpcInvoke;
 }) {
+  // Keys under the shared roots, so an install, a new source or a removal also refreshes these lists.
   const { data: errorSources = [], isPending: errorSourcesLoading, isLoadingError: errorSourcesFailed, refetch: refetchErrorSources } = useQuery({
     ...resourceOptions,
-    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-error-sources"],
+    queryKey: [...queryKeys.errorSourcesRoot, "runbook"],
     queryFn: async () => (await ipcInvoke<{ data: ErrorSourceRow[] }>("errorSources:getAll", {})).data,
   });
-  const { data: pluginDescriptors = [], isPending: pluginsLoading, isLoadingError: pluginsFailed, refetch: refetchPlugins } = useQuery({
+  const { data: connectorDescriptors = [], isPending: connectorsLoading, isLoadingError: connectorsFailed, refetch: refetchConnectors } = useQuery({
     ...resourceOptions,
-    queryKey: [CE_QUERY_KEY_PREFIX, "runbook-plugins"],
-    queryFn: async () => (await ipcInvoke<{ data: PluginDescriptor[] }>("plugins:list", {})).data,
+    queryKey: [...queryKeys.connectorsRoot, "runbook"],
+    queryFn: async () => (await ipcInvoke<{ data: ConnectorDescriptor[] }>("connectors:list", {})).data,
   });
   const { providers } = useDesktopProviderConfigs();
   const llmProviders = useMemo(() => toLlmProviders(providers), [providers]);
@@ -104,12 +100,7 @@ export function useRunbookResourceData({
     ),
   }));
 
-  const errorSourceLabelsById = errorSourceOptions.reduce<
-    Record<string, string>
-  >((labels, source) => {
-    labels[source.id] = source.label;
-    return labels;
-  }, {});
+  const errorSourceLabelsById = Object.fromEntries(errorSourceOptions.map((source) => [source.id, source.label]));
 
   const validErrorSourceIds = useMemo(
     () => new Set(errorSources.map((source) => source.id)),
@@ -163,41 +154,31 @@ export function useRunbookResourceData({
     return options;
   }, [selectableLlmProviders]);
 
-  const pluginOptions = useMemo(
-    () =>
-      pluginDescriptors.map((plugin) => ({
-        id: plugin.id,
-        label: plugin.name,
-      })),
-    [pluginDescriptors],
-  );
-
-  const validPluginActionIdsByPluginId = useMemo(
+  const validConnectorActionIdsByConnectorId = useMemo(
     () =>
       new Map(
-        pluginDescriptors.map((plugin) => [
-          plugin.id,
-          new Set(plugin.actions.map((action) => action.id)),
+        connectorDescriptors.map((connector) => [
+          connector.id,
+          new Set(connector.actions.map((action) => action.id)),
         ]),
       ),
-    [pluginDescriptors],
+    [connectorDescriptors],
   );
 
   return {
-    resourcesFailed: errorSourcesFailed || pluginsFailed,
+    resourcesFailed: errorSourcesFailed || connectorsFailed,
     retryResources() {
       if (errorSourcesFailed) void refetchErrorSources();
-      if (pluginsFailed) void refetchPlugins();
+      if (connectorsFailed) void refetchConnectors();
     },
     errorSourceOptions,
     errorSourceLabelsById,
     errorSourcesLoading,
     errorSourceCount: errorSources.length,
     validErrorSourceIds,
-    pluginDescriptors,
-    pluginOptions,
-    pluginsLoading,
-    validPluginActionIdsByPluginId,
+    connectorDescriptors,
+    connectorsLoading,
+    validConnectorActionIdsByConnectorId,
     llmProviderLabelsByKey,
     llmModelOptions,
     selectableLlmProviderCount: selectableLlmProviders.length,

@@ -29,6 +29,7 @@ import {
   QuoteKind,
   SyntaxKind,
 } from "ts-morph";
+import { isTestFile, readJsonIfExists } from "./shared.mjs";
 
 const __filename = url.fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,7 +96,7 @@ async function main() {
     .map((f) => project.addSourceFileAtPath(f));
 
   const enUsPath = path.join(LOCALES_DIR, "en-US", `${NAMESPACE}.json`);
-  const existing = readJsonSafe(enUsPath);
+  const existing = readJsonIfExists(enUsPath);
   /** @type {Record<string, string>} */
   const newKeys = {};
   /** @type {Array<{file: string; count: number; strings: string[]; skipped?: string}>} */
@@ -497,14 +498,6 @@ function isCandidateText(text) {
   return true;
 }
 
-function isTestFile(filePath) {
-  return (
-    /\.(test|spec)\.tsx?$/.test(filePath) ||
-    filePath.includes(`${path.sep}__tests__${path.sep}`) ||
-    filePath.endsWith(".d.ts")
-  );
-}
-
 function listTsxFiles(root) {
   /** @type {string[]} */
   const out = [];
@@ -517,15 +510,6 @@ function listTsxFiles(root) {
   };
   walk(root);
   return out;
-}
-
-function readJsonSafe(p) {
-  try {
-    const raw = fs.readFileSync(p, "utf8");
-    return JSON.parse(raw || "{}");
-  } catch {
-    return {};
-  }
 }
 
 function sortKeys(obj) {
@@ -560,8 +544,7 @@ function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--audit") out.audit = true;
-    else if (a === "--dry") out.dry = true;
+    if (a === "--dry") out.dry = true;
     else if (a === "--apply") out.apply = true;
     else if (a === "--root") out.root = argv[++i];
     else if (a === "--file") (out.files ??= []).push(argv[++i]);

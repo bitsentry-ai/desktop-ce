@@ -157,7 +157,7 @@ function IdleTimeoutPicker({
         <TooltipContent side="bottom">{t("runbooks.runbook.executionIdleTimeout")}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="w-40">
-        <div className="px-2 pb-1.5 pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted-foreground">
           {t("runbooks.runbook.idleTimeout")}
         </div>
         {idleTimeoutPresets.map((preset) => (
@@ -193,7 +193,7 @@ function RunbookOverflowMenu({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label={label} className={RUNBOOK_ICON_BUTTON_CLASS}>
+            <button type="button" aria-label={label} data-tour="runbooks-more-btn" className={RUNBOOK_ICON_BUTTON_CLASS}>
               <MoreHorizontal size={15} aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>

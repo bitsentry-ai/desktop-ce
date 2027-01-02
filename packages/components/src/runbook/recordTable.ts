@@ -51,8 +51,15 @@ const GENERIC_SEGMENTS = new Set([
 
 type PlainObject = JsonObject;
 
-function isPlainObject(value: unknown): value is PlainObject {
+export function isPlainObject(value: unknown): value is PlainObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A `{ key, value }` pair of texts, such as an HTTP header, as one line; null when a line could stand for another pair. */
+export function pairLine(item: unknown): string | null {
+  if (!isPlainObject(item) || Object.keys(item).length !== 2) return null;
+  if (typeof item.key !== "string" || typeof item.value !== "string") return null;
+  return item.key.includes(":") || /[\n\r]/.test(item.key + item.value) ? null : `${item.key}: ${item.value}`;
 }
 
 function isScalar(value: unknown): value is string | number | boolean {

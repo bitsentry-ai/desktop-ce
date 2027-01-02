@@ -58,7 +58,7 @@ export function useIncidentComposerAttachments(
     fileInputRef.current?.click();
   };
 
-  const handleAttachmentFilesSelected = async (files: FileList | null) => {
+  const handleAttachmentFilesSelected = async (files: ArrayLike<File> | null) => {
     if (!files || files.length === 0) return;
 
     const acceptedFiles = Array.from(files)
@@ -123,12 +123,7 @@ export function useIncidentComposerAttachments(
 
     event.preventDefault();
 
-    const transferable = new DataTransfer();
-    for (const file of imageFiles) {
-      transferable.items.add(file);
-    }
-
-    await handleAttachmentFilesSelected(transferable.files);
+    await handleAttachmentFilesSelected(imageFiles);
   };
 
   const handleRemoveComposerImage = (imageId: string) => {

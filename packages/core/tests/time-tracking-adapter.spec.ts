@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TimeTrackingAdapterRegistry, timerRequestSchema, timerResultSchema, type TimerCapabilities, type TimeTrackingAdapter } from '../src/features/plugins/time-tracking-adapter'
+import { TimeTrackingAdapterRegistry, timerRequestSchema, timerResultSchema, type TimerCapabilities, type TimeTrackingAdapter } from '../src/features/connectors/time-tracking-adapter'
 const id = '11111111-1111-4111-8111-111111111111'
 describe('custom timer adapter contract', () => {
   it('advertises no timer actions until a runtime adapter is connected', async () => {

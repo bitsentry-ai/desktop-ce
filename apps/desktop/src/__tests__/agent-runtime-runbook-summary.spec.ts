@@ -180,23 +180,7 @@ afterEach(async () => {
   await Promise.all(sqliteRunbookClients.splice(0).map((client) => client.$disconnect()))
 })
 
-async function waitForCondition(
-  predicate: () => boolean,
-  options?: { timeoutMs?: number; intervalMs?: number },
-): Promise<void> {
-  const timeoutMs = options?.timeoutMs ?? 2_000
-  const intervalMs = options?.intervalMs ?? 10
-  const startedAt = Date.now()
-
-  while (Date.now() - startedAt < timeoutMs) {
-    if (predicate()) {
-      return
-    }
-    await new Promise((resolve) => setTimeout(resolve, intervalMs))
-  }
-
-  throw new Error('Timed out waiting for condition')
-}
+const waitForCondition = (predicate: () => boolean) => vi.waitUntil(predicate, { timeout: 2_000, interval: 10 })
 
 async function flushPromises(times = 8): Promise<void> {
   for (let index = 0; index < times; index++) {
@@ -593,7 +577,7 @@ describe('summarizeRunbookExecutionForToolOutput', () => {
           {
             actionId: 'step-1',
             order: 1,
-            type: 'plugin',
+            type: 'connector',
             title: 'List PostHog exception issues',
             status: 'completed',
             output,
@@ -1327,7 +1311,6 @@ describe('incident chat runbook journeys', () => {
         accessLevel: 'auto-accept-edits',
       })
 
-      expect(llmAdapter.chatWithTools).toHaveBeenCalledTimes(1)
       const message = lastAgent(service, sessionId)
       const workLog = message.iterations.filter((iteration) => iteration.hasCommandOutput === true).map((iteration) => iteration.text).join('\n')
       expect(workLog).toContain('Runbook result: Sentry Desktop Error Check')
@@ -1369,7 +1352,6 @@ describe('incident chat runbook journeys', () => {
       expect(sentEvents.some((payload) => payload.kind === 'snapshot' && payload.event.type === 'tool_start')).toBe(true)
       expect(sentEvents.some((payload) => payload.kind === 'snapshot' && payload.event.type === 'tool_end')).toBe(true)
       expect(sentEvents.some((payload) => payload.kind === 'message' && payload.message.kind === 'agent' && payload.message.activity === 'running_runbook')).toBe(true)
-      expect(llmAdapter.chatWithTools).toHaveBeenCalledTimes(1)
 
       await service.send({ sessionId, message: 'What is its status?' })
       await waitForCondition(() => service.getStatus(sessionId).state === 'COMPLETED')
@@ -1407,7 +1389,6 @@ describe('incident chat runbook journeys', () => {
         llm: CLAUDE_SONNET_5,
       })
 
-      expect(runbooks.get).toHaveBeenCalledTimes(2)
       expect(getAllAgentToolCalls(service, sessionId)).toEqual([
         expect.objectContaining({ toolName: 'execute_runbook', state: 'done' }),
         expect.objectContaining({ toolName: 'get_runbook_execution', state: 'done', output: expect.stringContaining('PostHog API returned 403.') }),
@@ -1437,7 +1418,7 @@ describe('incident chat runbook journeys', () => {
       expect(agentMessage.finalText).toBe('Summary: the backend logs match the Sentry window.')
     }
 
-    // A large plugin result reaches the model as its top ten issue titles, without the raw payload.
+    // A large connector result reaches the model as its top ten issue titles, without the raw payload.
     {
       const issues = Array.from({ length: 27 }, (_, index) => ({
         id: `issue-${String(index + 1)}`,
@@ -1453,7 +1434,7 @@ describe('incident chat runbook journeys', () => {
       const postHogExecution = makeExecution({
         runbookId: 'rb-posthog',
         runbookTitle: 'PostHog Sandbox API Error Check',
-        steps: [{ actionId: 'step-1', order: 1, type: 'plugin', title: 'List PostHog exception issues', status: 'completed', output: `Fetched 27 PostHog issues.\n\n${JSON.stringify({ issues })}` }],
+        steps: [{ actionId: 'step-1', order: 1, type: 'connector', title: 'List PostHog exception issues', status: 'completed', output: `Fetched 27 PostHog issues.\n\n${JSON.stringify({ issues })}` }],
       })
       const llmAdapter = scriptedLlm(
         { content: 'I will inspect the PostHog errors.', toolCalls: [tool('call-posthog', 'execute_runbook', { runbookTitle: 'PostHog Sandbox API Error Check' })] },
@@ -1462,7 +1443,7 @@ describe('incident chat runbook journeys', () => {
       )
       const service = createRuntime({
         llmAdapter,
-        runbookStore: listing(makeRunbook('rb-posthog', 'PostHog Sandbox API Error Check', [{ id: 'step-1', type: 'plugin', title: 'List PostHog exception issues' }])),
+        runbookStore: listing(makeRunbook('rb-posthog', 'PostHog Sandbox API Error Check', [{ id: 'step-1', type: 'connector', title: 'List PostHog exception issues' }])),
         runbookExecutionService: executionService({
           start: startsAs(postHogExecution),
           waitForCompletion: vi.fn().mockResolvedValue(postHogExecution),

@@ -137,6 +137,7 @@ function resolveTimeoutMs(value: number | null | undefined, fallback: number | n
  */
 export class AcpClient extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null
+  private newestChild: ChildProcessWithoutNullStreams | null = null
   private pending = new Map<string, PendingRequest>()
   private nextId = 1
   private readonly lineBuffer: NdjsonLineBuffer
@@ -182,9 +183,12 @@ export class AcpClient extends EventEmitter {
       env: this.options.env ?? createCodingAgentsProcessEnv(process.env),
     })
     this.child = child
+    this.newestChild = child
+    // A replaced process can still report its end. That must not touch the session that took its place.
+    const isReplaced = () => this.newestChild !== child
 
     child.stdin.on('error', (err) => {
-      if (!this.closed) {
+      if (!this.closed && !isReplaced()) {
         this.log.warn(`[acp-client] Stdin error (${this.options.command}): ${err.message}`)
         void this.cleanup(`stdin error: ${err.message}`)
       }
@@ -192,6 +196,7 @@ export class AcpClient extends EventEmitter {
 
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
+      if (isReplaced()) return
       this.lineBuffer.push(chunk, {
         onLine: (line) => { this.handleOutputLine(line) },
         onLineTooLong: (line) => {
@@ -209,16 +214,19 @@ export class AcpClient extends EventEmitter {
 
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (text: string) => {
+      if (isReplaced()) return
       // Kept as it arrives, because a secret can come in two pieces, and long enough to hold the whole tail that is shown.
       this.stderrBuffer = (this.stderrBuffer + text).slice(-2 * DEFAULT_RPC_STDERR_BUFFER)
     })
 
     child.once('error', (err) => {
       this.log.error(`[acp-client] Process error (${this.options.command}):`, err)
+      if (isReplaced()) return
       void this.cleanup(`process error: ${err.message}`)
     })
 
     child.once('exit', (code, signal) => {
+      if (isReplaced()) return
       this.exitCode = code
       this.exitSignal = signal
       if (!this.closed) {
@@ -229,6 +237,7 @@ export class AcpClient extends EventEmitter {
     })
 
     child.once('close', () => {
+      if (isReplaced()) return
       this.lineBuffer.flushTrailing((line) => { this.handleOutputLine(line) })
       void this.cleanup('process exited')
     })

@@ -397,16 +397,6 @@ function handleAssistantContentBlock(
       state.toolNamesById.set(toolUseId, toolName)
     }
     onDelta?.({ type: 'tool_start', toolName, status: 'started' })
-    return
-  }
-  if (block.type === 'tool_result') {
-    const toolUseId = asString(block.tool_use_id)
-    const toolName = toolUseId === undefined ? undefined : state.toolNamesById.get(toolUseId)
-    onDelta?.({
-      type: 'tool_end',
-      ...(toolName === undefined ? {} : { toolName }),
-      status: block.is_error === true ? 'failed' : 'completed',
-    })
   }
 }
 
@@ -685,7 +675,11 @@ function buildClaudeCodeQueryOptions(
     settingSources: [],
     includePartialMessages: true,
     // Force subscription-safe env so shell-level ANTHROPIC_API_KEY cannot silently bill API credits.
-    env: options.env ?? createClaudeCodeSubscriptionEnv(process.env, { clientApp: options.clientApp }),
+    env: {
+      ...(options.env ?? createClaudeCodeSubscriptionEnv(process.env, { clientApp: options.clientApp })),
+      // The user's own claude.ai connectors do not belong in an app session, and their tools can fill the context.
+      ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+    },
   }
 
   if (normalizedEffort !== undefined) {

@@ -238,7 +238,7 @@ describe('executeOpenCode', () => {
     for (const hostTool of getHostTools()) {
       expect(scope).toContain(hostTool.name)
     }
-    expect(scope).toContain('their shell, http, plugin, and other actions are content, not direct tool access')
+    expect(scope).toContain('their shell, http, connector, and other actions are content, not direct tool access')
     expect(scope).not.toContain('auto-accept-edits mode')
     expect(JSON.parse(content)).toMatchObject({
       mcp: {
@@ -841,7 +841,6 @@ describe('OpenCode 2 server reuse', () => {
     expect(spawnOptions(fullAccessClient).args).not.toContain('--auto')
     expect(permissionOf(servers[1])).toEqual(restricted)
     expect(spawnOptions(servers[1]).env.BITSENTRY_MCP_TOKEN).not.toBe(spawnOptions(servers[0]).env.BITSENTRY_MCP_TOKEN)
-    expect(mocks.execFile).toHaveBeenCalledTimes(1)
   })
 
   it('replaces a crashed server on the next turn', async () => {

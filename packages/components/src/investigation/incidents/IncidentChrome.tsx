@@ -22,9 +22,14 @@ const SCOPED_STATUS_KEYS: Record<AgentSessionState, string> = {
  * pills that remain mark incidents that need attention.
  * `scoped`: in an incident's header the label names its scope ("Incident completed"), so it never reads as the state
  * of the latest reply.
+ * `needsInput`: the last turn ended by asking the engineer to approve a call. It stays until the
+ * next message, also after a decision that failed, because the engineer then has to ask again.
  */
-export function StatusPill({ state, interrupted = false, quiet = false, scoped = false }: { state: AgentSessionState; interrupted?: boolean; quiet?: boolean; scoped?: boolean }) {
+export function StatusPill({ state, interrupted = false, quiet = false, scoped = false, needsInput = false }: { state: AgentSessionState; interrupted?: boolean; quiet?: boolean; scoped?: boolean; needsInput?: boolean }) {
   const { t } = useTranslation();
+  if (needsInput) {
+    return <span className={cn(statusPillBaseClass, statusToneClass.running)}>{t("navigation.navbar.incidentStatus.needsInput")}</span>;
+  }
   if (interrupted && (state === "CANCELLED" || state === "FAILED")) {
     return (
       <span className={cn(statusPillBaseClass, statusToneClass.neutral)}>
@@ -71,8 +76,6 @@ export function StatusPill({ state, interrupted = false, quiet = false, scoped =
     </span>
   );
 }
-
-export { EditableTitle } from "./EditableTitle";
 
 // ─── Shell shared by both views ───────────────────────────────────────────────
 

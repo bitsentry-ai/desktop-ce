@@ -73,7 +73,7 @@ of the run: read `status` in their output.
 Use this to run the real dev app for QA or automation without touching any existing profile:
 
 ```bash
-pnpm --filter @bitsentry/plugin-sdk build   # once per fresh checkout
+pnpm --filter @bitsentry/connector-sdk build   # once per fresh checkout
 pnpm run desktop:qa:isolated --exec "<your QA command>"
 ```
 
@@ -91,12 +91,12 @@ Never pass extra `--` separators by hand: pnpm forwards them verbatim, and Chrom
 To launch Desktop Pro instead, point `--repo` at a monorepo checkout and pass `--target pro`:
 
 ```bash
-pnpm --dir <monorepo>/apps/desktop-ce --filter @bitsentry/plugin-sdk build   # once per fresh checkout
+pnpm --dir <monorepo>/apps/desktop-ce --filter @bitsentry/connector-sdk build   # once per fresh checkout
 node scripts/qa/isolated-dev-launch.mjs --target pro --repo <monorepo> --exec "<your QA command>"
 ```
 
 The target defaults to `ce`. The launcher refuses to start unless `<repo>/apps/desktop` is that target's package
-(`@bitsentry-ce/desktop` or `@bitsentry/desktop`) and its plugin SDK build exists, so a wrong `--repo` never
+(`@bitsentry-ce/desktop` or `@bitsentry/desktop`) and its connector SDK build exists, so a wrong `--repo` never
 launches the other product. Every other check above applies unchanged.
 
 ### Force close and relaunch the same profile
@@ -141,7 +141,7 @@ launcher never deletes a profile.
   - session lock/unlock with idle/sleep policy support
 - Security operations:
   - agents, vulnerabilities, threats, analytics
-  - integrations with provider routing
+  - connectors with provider routing
   - reports and export flows
 - Telemetry processor parity:
   - `telemetry:v3:*`, `diagnosis:*`, and `cve:*` IPC namespaces
@@ -174,7 +174,7 @@ launcher never deletes a profile.
   - running a runbook now starts a sequential main-process execution session
   - `shell`, `llm`, `http`, and `external_source` runbook actions execute today; `llm` actions can inspect prior results through read-only runbook context tools
   - diagnosis launch snapshots the exported runbook context for that execution, while the diagnosis view subscribes to live execution snapshots
-  - `http` actions support method, URL, headers, and optional request body; `external_source` actions query selected saved sources through installed code plugins
+  - `http` actions support method, URL, headers, and optional request body; `external_source` actions query selected saved sources through installed code connectors
   - execution snapshots are persisted to diagnosis sessions and stale running sessions are marked failed after restart; full step resumption across restart, runbook approval, and structured shell target resolution remain unfinished
 
 ## Runbook Model (Current)
@@ -194,7 +194,7 @@ launcher never deletes a profile.
   - `llm` is the canonical action type name; legacy `ai` values are normalized for compatibility
   - `llm` steps run the authored prompt as-is and can call read-only context tools: `get_previous_result`, `get_step_result`, `list_available_results`, and `get_runbook_context`
   - `http` steps execute in the main process using authored method, URL, headers, and optional request body; non-2xx responses fail the step with captured response context
-  - `external_source` steps execute saved-source queries in the main process through plugin-backed provider actions
+  - `external_source` steps execute saved-source queries in the main process through connector-backed provider actions
   - persisted execution snapshots are stored on `DiagnosisSession`; on the next app launch, stale running sessions are marked failed rather than resumed
 - Diagnosis launch:
   - starting a diagnosis stores `runbookRevisionNumber` and `runbookContextJson` in the diagnosis session snapshot

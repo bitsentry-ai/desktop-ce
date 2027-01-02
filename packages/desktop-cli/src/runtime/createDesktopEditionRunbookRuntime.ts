@@ -1,4 +1,4 @@
-import { createDesktopIntegrationStorage } from './sqlite-integration-storage.js'
+import { createDesktopConnectorStorage } from './sqlite-connector-storage.js'
 import {
   createDesktopEditionRunbookRuntimeBindings,
   createDesktopEditionRunbookRuntimeFactory,
@@ -28,14 +28,16 @@ import {
   approveRunbookImportPaths,
 } from "@bitsentry-ce/core/features/runbooks/desktop-trusted-runbook-paths";
 import {
-  createDesktopNodePluginRuntimeService,
-  resolveDesktopPluginDirectories,
-} from "@bitsentry-ce/core/features/plugins/node";
+  createDesktopNodeConnectorRuntimeService,
+  resolveDesktopConnectorDirectories,
+} from "@bitsentry-ce/core/features/connectors/node";
+import type { DesktopConnectorRuntimeService } from "@bitsentry-ce/core/features/connectors";
+import type { ExternalMcpGatewayPort } from "@bitsentry-ce/core/features/mcp";
 import {
   getRuntimeUserDataPath,
   setRuntimeDefaultAppDataName,
 } from './runtime-paths.js'
-import { LocalPluginCredentialsStore } from "./plugin-credentials-store.js";
+import { LocalConnectorCredentialsStore } from "./connector-credentials-store.js";
 
 type DesktopRunbookDatabase = Awaited<ReturnType<typeof initializeDatabase>> &
   DesktopRunbookRuntimeDatabase;
@@ -60,6 +62,8 @@ type DesktopRunbookExecutionServiceClass = new (
   windowGetter: () => null,
   executionOptions: undefined,
   localAiProvider: InstanceType<typeof CodingAgentsProviderService>,
+  connectorRuntime?: DesktopConnectorRuntimeService,
+  mcpGateway?: ExternalMcpGatewayPort,
 ) => DesktopRunbookRuntimeExecutionService;
 
 type CreateDesktopEditionRunbookRuntimeFactoryOptions = {
@@ -78,10 +82,10 @@ export function createDesktopEditionRunbookRuntime(
     setRuntimeDefaultAppDataName(options.defaultAppDataName);
   }
 
-  let integrationDb: DesktopRunbookDatabase | undefined
+  let connectorDb: DesktopRunbookDatabase | undefined
   const bindings = createDesktopEditionRunbookRuntimeBindings({
     defaultStaleHeartbeatGraceMs: DEFAULT_RUNBOOK_EXECUTION_HEARTBEAT_GRACE_MS,
-    async initializeDatabase() { integrationDb = await initializeRunbookDatabase(); return integrationDb },
+    async initializeDatabase() { connectorDb = await initializeRunbookDatabase(); return connectorDb },
     closeDatabase,
     setRuntimeUserDataPath(userDataPath: string) {
       options.setRuntimeUserDataPath(userDataPath);
@@ -99,14 +103,14 @@ export function createDesktopEditionRunbookRuntime(
     RunbookResultStore: SqliteRunbookResultStore,
     LocalAiProvider: CodingAgentsProviderService,
     RunbookExecutionService: options.RunbookExecutionService,
-    createPluginRuntime() {
+    createConnectorRuntime() {
       const userDataPath = getRuntimeUserDataPath();
-      const credentials = new LocalPluginCredentialsStore(userDataPath);
-      if (!integrationDb) throw new Error("Initialize the database before plugin runtime creation.");
-      return createDesktopNodePluginRuntimeService(
-        resolveDesktopPluginDirectories([path.join(userDataPath, "plugins")]),
+      const credentials = new LocalConnectorCredentialsStore(userDataPath);
+      if (!connectorDb) throw new Error("Initialize the database before connector runtime creation.");
+      return createDesktopNodeConnectorRuntimeService(
+        resolveDesktopConnectorDirectories([path.join(userDataPath, "connectors")]),
         credentials,
-        createDesktopIntegrationStorage(integrationDb, credentials),
+        createDesktopConnectorStorage(connectorDb, credentials),
       );
     },
     createRunbookHandlers: createRuntimeRunbookHandlers,

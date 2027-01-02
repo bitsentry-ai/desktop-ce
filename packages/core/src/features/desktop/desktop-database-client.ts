@@ -9,7 +9,6 @@ type SqliteParameter = string | number | bigint | Buffer | null
 type RawSqlStatement = string | TemplateStringsArray
 
 interface TableSpec {
-  readonly name: string
   readonly quotedName: string
   readonly columns: readonly string[]
   readonly columnSet: ReadonlySet<string>
@@ -37,7 +36,6 @@ function sqliteTable(
   const quotedColumns = columns.map(quoteId).join(', ')
   const placeholders = columns.map(() => '?').join(', ')
   return {
-    name,
     quotedName,
     columns,
     columnSet: new Set(columns),
@@ -182,6 +180,20 @@ const legacyImportLedgerTable = sqliteTable(
   { dates: ['importedAt'] },
 )
 
+const mcpServerTable = sqliteTable(
+  'McpServer',
+  [
+    'id', 'name', 'transportType', 'enabled', 'eager', 'configJson',
+    'toolPolicyJson', 'trustReadOnlyHints', 'timeoutMs', 'revision',
+    'lastStatus', 'lastError', 'lastToolCount', 'lastSyncedAt',
+    'createdAt', 'updatedAt',
+  ],
+  {
+    dates: ['lastSyncedAt', 'createdAt', 'updatedAt'],
+    booleans: ['enabled', 'eager', 'trustReadOnlyHints'],
+  },
+)
+
 const modelTables = {
   setting: settingTable,
   auditLog: auditLogTable,
@@ -199,6 +211,7 @@ const modelTables = {
   investigationToolRun: investigationToolRunTable,
   investigationReport: investigationReportTable,
   legacyImportLedger: legacyImportLedgerTable,
+  mcpServer: mcpServerTable,
 } as const
 
 type ModelName = keyof typeof modelTables
@@ -373,17 +386,7 @@ function toSqliteParam(value: unknown): SqliteParameter {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || Buffer.isBuffer(value)) {
     return value
   }
-  return null
-}
-
-function toWriteParam(value: unknown): SqliteParameter {
-  if (value === null || value === undefined) return null
-  if (value instanceof Date) return value.toISOString()
-  if (typeof value === 'boolean') return value ? 1 : 0
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || Buffer.isBuffer(value)) {
-    return value
-  }
-  throw new TypeError(`Unsupported SQLite write parameter type: ${typeof value}`)
+  throw new TypeError(`Unsupported SQLite parameter type: ${typeof value}`)
 }
 
 function isPlainObject(value: WhereInput[string] | ColumnFilter | WhereInput): value is DbRow {
@@ -411,6 +414,14 @@ function applyCreateDefaults(model: ModelName, spec: TableSpec, output: DbRow): 
     setDefault(output, 'eventCount', 1)
   } else if (model === 'errorEvent') {
     setDefault(output, 'id', randomUUID())
+  } else if (model === 'mcpServer') {
+    setDefault(output, 'id', randomUUID())
+    setDefault(output, 'enabled', true)
+    setDefault(output, 'eager', false)
+    setDefault(output, 'trustReadOnlyHints', false)
+    setDefault(output, 'timeoutMs', 60_000)
+    setDefault(output, 'revision', 1)
+    setDefault(output, 'lastToolCount', 0)
   }
   const now = new Date().toISOString()
   if (spec.dates.has('createdAt')) setDefault(output, 'createdAt', now)
@@ -511,7 +522,6 @@ function buildColumnClause(
   if (rawValue === null) return { sql: `${quotedCol} IS NULL`, params: [], cacheable: true }
   if (!isDbColumnFilter(rawValue)) return { sql: `${quotedCol} = ?`, params: [toSqliteParam(rawValue)], cacheable: true }
   const ops = buildFilterOps(spec, field, quotedCol, rawValue)
-  if (ops.length === 0) return { sql: `${quotedCol} = ?`, params: [null], cacheable: true }
   return combineClauses(ops, ' AND ') ?? { sql: `${quotedCol} = ?`, params: [null], cacheable: true }
 }
 
@@ -594,12 +604,16 @@ export class DbClient {
   private transactionQueue: Promise<void> = Promise.resolve()
   private transactionWaiters = 0
   private asyncTransactionDepth = 0
+  private inBatch = false
   private readonly inAsyncTransaction = new AsyncLocalStorage<{ active: boolean }>()
 
   /** Seals the secrets that runbooks and global variables save here. Set by whoever opens the profile's database. */
   secretVault?: RunbookSecretVault
   /** Empties the storage files of the app's windows. Not set while they can still hold logins that are not sealed. */
   clearWindowStorage?: () => Promise<void>
+
+  /** Erases what is left of the data source secrets in this file and its copies, after they moved to the credentials store. */
+  eraseMovedSourceSecrets?: () => Promise<void>
 
   readonly setting = this.createDelegate('setting')
   readonly auditLog = this.createDelegate('auditLog')
@@ -617,6 +631,7 @@ export class DbClient {
   readonly investigationToolRun = this.createDelegate('investigationToolRun')
   readonly investigationReport = this.createDelegate('investigationReport')
   readonly legacyImportLedger = this.createDelegate('legacyImportLedger')
+  readonly mcpServer = this.createDelegate('mcpServer')
 
   async retireLegacyTables(archiveAndVerify: (payload: string) => Promise<void>): Promise<void> {
     await retireDesktopTables(this.sqlite, archiveAndVerify).catch((error: unknown) => { throw toDatabaseError(error) })
@@ -670,12 +685,14 @@ export class DbClient {
   }
 
   $executeRawUnsafe(statement: string): Promise<null> {
-    runSql(() => this.sqlite.exec(statement))
-    return Promise.resolve(null)
+    return this.write(() => {
+      this.sqlite.exec(statement)
+      return null
+    })
   }
 
   $queryRawUnsafe<T = DbRow>(statement: string): Promise<T[]> {
-    return Promise.resolve(runSql(() => this.sqlite.prepare(statement).all() as T[]))
+    return this.query<T>(() => this.sqlite.prepare(statement), [])
   }
 
   $queryRaw<T = DbRow>(
@@ -683,7 +700,7 @@ export class DbClient {
     ...parameters: SqliteParameter[]
   ): Promise<T[]> {
     const sqlText = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(runSql(() => this.prepareCached(sqlText).all(...parameters) as T[]))
+    return this.query<T>(() => this.prepareCached(sqlText), parameters)
   }
 
   $executeRaw(
@@ -691,13 +708,28 @@ export class DbClient {
     ...parameters: SqliteParameter[]
   ): Promise<number> {
     const sqlText = typeof statement === 'string' ? statement : statement.join('?')
-    return Promise.resolve(runSql(() => this.prepareCached(sqlText).run(...parameters).changes))
+    return this.write(() => this.prepareCached(sqlText).run(...parameters).changes)
   }
 
   async $executeBatch(statements: { sql: string; parameters: (string | number | null)[] }[]): Promise<void> {
     await this.$batchSync(() => {
       for (const statement of statements) this.prepareCached(statement.sql).run(...statement.parameters)
     })
+  }
+
+  /** A query that changes rows, such as `UPDATE … RETURNING`, is a write. */
+  private query<T>(prepare: () => BetterSqlite3.Statement, parameters: SqliteParameter[]): Promise<T[]> {
+    const statement = runSql(prepare)
+    const run = () => statement.all(...parameters) as T[]
+    return statement.readonly ? Promise.resolve(runSql(run)) : this.write(run)
+  }
+
+  /** A write of another flow waits for an open `$transaction`, because a rollback would take the write with it. */
+  private write<T>(operation: () => T): Promise<T> {
+    // A batch rolls back only when the error is thrown while it runs.
+    if (this.inBatch) return Promise.resolve(runSql(operation))
+    if (this.asyncTransactionDepth === 0 || this.inAsyncTransaction.getStore()?.active === true) return settle(operation)
+    return this.runSerialized(() => runSql(operation))
   }
 
   private async runSerialized<T>(operation: () => Promise<T> | T): Promise<T> {
@@ -717,13 +749,20 @@ export class DbClient {
   }
 
   async $batchSync<T>(operation: () => T): Promise<T> {
-    if (this.inAsyncTransaction.getStore()?.active === true) {
-      return runSql(() => this.sqlite.transaction(operation)())
-    }
+    const batch = this.sqlite.transaction(() => {
+      const isNested = this.inBatch
+      this.inBatch = true
+      try {
+        return operation()
+      } finally {
+        this.inBatch = isNested
+      }
+    })
+    if (this.inAsyncTransaction.getStore()?.active === true) return runSql(() => batch())
     if (this.asyncTransactionDepth === 0 && this.transactionWaiters === 0 && !this.sqlite.inTransaction) {
-      return runSql(() => this.sqlite.transaction(operation).immediate())
+      return runSql(() => batch.immediate())
     }
-    return this.runSerialized(() => runSql(() => this.sqlite.transaction(operation).immediate()))
+    return this.runSerialized(() => runSql(() => batch.immediate()))
   }
 
   async $transaction<T>(operation: () => Promise<T>): Promise<T> {
@@ -775,12 +814,12 @@ export class DbClient {
       findFirst: (args?: FindManyArgs) => settle(() => this.findFirst(model, args ?? {})),
       findMany: (args?: FindManyArgs) => settle(() => this.findMany(model, args ?? {})),
       count: (args?: CountArgs) => settle(() => this.count(model, args ?? {})),
-      create: (args: CreateArgs) => settle(() => this.create(model, args)),
-      update: (args: UpdateArgs) => settle(() => this.update(model, args)),
-      updateMany: (args: UpdateManyArgs) => settle(() => this.updateMany(model, args)),
-      delete: (args: DeleteArgs) => settle(() => this.delete(model, args)),
-      deleteMany: (args?: DeleteManyArgs) => settle(() => this.deleteMany(model, args ?? {})),
-      upsert: (args: UpsertArgs) => settle(() => this.upsert(model, args)),
+      create: (args: CreateArgs) => this.write(() => this.create(model, args)),
+      update: (args: UpdateArgs) => this.write(() => this.update(model, args)),
+      updateMany: (args: UpdateManyArgs) => this.write(() => this.updateMany(model, args)),
+      delete: (args: DeleteArgs) => this.write(() => this.delete(model, args)),
+      deleteMany: (args?: DeleteManyArgs) => this.write(() => this.deleteMany(model, args ?? {})),
+      upsert: (args: UpsertArgs) => this.write(() => this.upsert(model, args)),
     }
   }
 
@@ -822,7 +861,7 @@ export class DbClient {
     const spec = modelTables[model]
     const prepared = prepareFields(spec, args.data)
     applyCreateDefaults(model, spec, prepared)
-    const params = spec.columns.map((column) => toWriteParam(prepared[column]))
+    const params = spec.columns.map((column) => toSqliteParam(prepared[column]))
     const rows = this.prepareCached(spec.insertSql).all(...params) as DbRow[]
     const created = rows[0]
     if (created === undefined) throw new Error(`${model}.create failed to fetch inserted row`)
@@ -845,7 +884,7 @@ export class DbClient {
     const entries = Object.entries(prepared)
     if (entries.length === 0) return this.findFirst(model, { where })
     const setClause = entries.map(([col]) => `${quoteId(col)} = ?`).join(', ')
-    const params = [...entries.map(([, val]) => toWriteParam(val)), ...whereClause.params]
+    const params = [...entries.map(([, val]) => toSqliteParam(val)), ...whereClause.params]
     const sqlText = `UPDATE ${spec.quotedName} SET ${setClause} WHERE ${whereClause.sql} RETURNING ${spec.selectAllSql}`
     const rows = this.prepare(sqlText, whereClause.cacheable).all(...params) as DbRow[]
     return rows[0] === undefined ? null : hydrateRow(spec, rows[0])
@@ -861,7 +900,7 @@ export class DbClient {
     const entries = Object.entries(prepared)
     const whereClause = buildWhereClause(spec, args.where)
     const setClause = entries.map(([col]) => `${quoteId(col)} = ?`).join(', ')
-    const params = [...entries.map(([, val]) => toWriteParam(val)), ...(whereClause?.params ?? [])]
+    const params = [...entries.map(([, val]) => toSqliteParam(val)), ...(whereClause?.params ?? [])]
     const sqlText = appendWhere(`UPDATE ${spec.quotedName} SET ${setClause}`, whereClause)
     return { count: this.prepare(sqlText, whereClause?.cacheable ?? true).run(...params).changes }
   }

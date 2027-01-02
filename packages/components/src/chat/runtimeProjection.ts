@@ -134,12 +134,6 @@ function streamedModelCallText(iterations: readonly AgentIteration[]): string {
     .join("");
 }
 
-function appendAgentMessage(
-  messages: ChatMessage[],
-): Array<ChatMessage> {
-  return [...messages, createAgentMessage()];
-}
-
 export function findLastAgentMessageIndex(messages: readonly ChatMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index]?.kind === "agent") return index;
@@ -153,8 +147,7 @@ function mapLastAgentMessage(
 ): Array<ChatMessage> {
   const realIdx = findLastAgentMessageIndex(messages);
   if (realIdx === -1) {
-    const seeded = appendAgentMessage(messages);
-    return mapLastAgentMessage(seeded, updater);
+    return mapLastAgentMessage([...messages, createAgentMessage()], updater);
   }
 
   const next = [...messages];
@@ -205,6 +198,7 @@ export function createAgentThreadSnapshot(input: {
   runtimeState: AgentSessionState;
   threadState?: AgentSessionState;
   prompt: string;
+  sentBy?: string;
   attachments?: ComposerAttachment[];
 }): AgentThreadSnapshot {
   return {
@@ -218,6 +212,7 @@ export function createAgentThreadSnapshot(input: {
         id: crypto.randomUUID(),
         kind: "user",
         text: input.prompt,
+        sentBy: input.sentBy,
         attachments: input.attachments,
       },
       createAgentMessage(),
@@ -229,6 +224,7 @@ export function appendPromptToThreadSnapshot(
   snapshot: AgentThreadSnapshot,
   input: {
     prompt: string;
+    sentBy?: string;
     attachments?: ComposerAttachment[];
     runtimeState?: AgentSessionState;
   },
@@ -244,6 +240,7 @@ export function appendPromptToThreadSnapshot(
         id: crypto.randomUUID(),
         kind: "user",
         text: input.prompt,
+        sentBy: input.sentBy,
         attachments: input.attachments,
       },
       createAgentMessage(),
@@ -531,14 +528,9 @@ export function reduceAgentThreadSnapshot(
               return toolCall;
             }
 
-            let state: "done" | "failed" = "done";
-            if (event.state === "FAILED") {
-              state = "failed";
-            }
-
             return {
               ...toolCall,
-              state,
+              state: event.state === "FAILED" ? "failed" : "done",
               output: event.output,
               modelContext: event.modelContext,
               error: event.error,
@@ -557,10 +549,7 @@ export function reduceAgentThreadSnapshot(
         messages: mapLastAgentMessage(snapshot.messages, (message) => {
           const lastIteration = message.iterations[message.iterations.length - 1];
           const finalResponse = event.response.trim();
-          let streamedResponse = "";
-          if (lastIteration !== undefined) {
-            streamedResponse = lastIteration.text.trim();
-          }
+          const streamedResponse = lastIteration?.text.trim() ?? "";
           const shouldAppendFinalResponse =
             finalResponse.length > 0 && lastIteration?.hasCommandOutput === true;
           const answersAfterToolCall =
@@ -577,22 +566,9 @@ export function reduceAgentThreadSnapshot(
               .join("\n\n");
           }
 
-          let finalIterationText: string | undefined;
-          if (visibleFinalText.length > 0) {
-            finalIterationText = visibleFinalText;
-          }
-          if (shouldPreserveStreamedResponse && lastIteration !== undefined) {
-            finalIterationText = lastIteration.text;
-          }
-
-          let finalText = message.finalText;
-          if (visibleFinalText.length > 0) {
-            finalText = visibleFinalText;
-          }
-
           return {
             ...message,
-            finalText,
+            finalText: visibleFinalText.length > 0 ? visibleFinalText : message.finalText,
             status: event.error === undefined ? "done" : "error",
             errorMsg: event.error,
             toolCalls: event.error === undefined ? message.toolCalls : failRunningToolCalls(message.toolCalls, event.error),
@@ -605,7 +581,7 @@ export function reduceAgentThreadSnapshot(
 
               return {
                 ...iteration,
-                text: finalIterationText ?? iteration.text,
+                text: shouldPreserveStreamedResponse || visibleFinalText.length === 0 ? iteration.text : visibleFinalText,
                 status: "done",
                 completedAt: iteration.completedAt ?? event.timestamp,
               };

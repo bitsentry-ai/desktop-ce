@@ -4,12 +4,6 @@ import {
   type ClaudeCodeExecutionOptions,
 } from './claude-code-provider.service.js'
 import {
-  registerCodingAgentsHandlers,
-  unregisterCodingAgentsHandlers,
-  type CodingAgentsHandlerProvider,
-  type CodingAgentsIpcMain,
-} from './coding-agents.handlers.js'
-import {
   CodingAgentsProviderService as SharedCodingAgentsProviderService,
   type CodingAgentsDebugRecorder,
   type CodingAgentsErrorContext,
@@ -73,11 +67,6 @@ export type DesktopCodingAgentBindings = {
   CodingAgentsProviderService: new (
     db: CodingAgentsSettingsStore,
   ) => SharedCodingAgentsProviderService
-  registerDesktopCodingAgentsHandlers(
-    ipcMain: CodingAgentsIpcMain,
-    localAiProvider: CodingAgentsHandlerProvider,
-  ): void
-  unregisterDesktopCodingAgentsHandlers(ipcMain: CodingAgentsIpcMain): void
 }
 
 export function createDesktopCodingAgentBindings(
@@ -169,11 +158,5 @@ export function createDesktopCodingAgentBindings(
     executeCodex,
     executeOpenCode,
     CodingAgentsProviderService,
-    registerDesktopCodingAgentsHandlers(ipcMain, localAiProvider) {
-      registerCodingAgentsHandlers(ipcMain, localAiProvider)
-    },
-    unregisterDesktopCodingAgentsHandlers(ipcMain) {
-      unregisterCodingAgentsHandlers(ipcMain)
-    },
   }
 }

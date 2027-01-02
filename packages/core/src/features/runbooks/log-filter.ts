@@ -160,11 +160,12 @@ function collectFirstMatch(
   }
 
   const structuredOutput = toStructuredOutput(match.groups);
+  const matched = hasStructuredOutput(structuredOutput);
   return {
     structuredOutput,
     metadata: {
-      matched: hasStructuredOutput(structuredOutput),
-      matchCount: matchCountForStructuredOutput(structuredOutput),
+      matched,
+      matchCount: matched ? 1 : 0,
       groupNames,
     },
   };
@@ -172,13 +173,6 @@ function collectFirstMatch(
 
 function hasStructuredOutput(structuredOutput: JsonObject): boolean {
   return Object.keys(structuredOutput).length > 0;
-}
-
-function matchCountForStructuredOutput(
-  structuredOutput: JsonObject,
-): number {
-  if (hasStructuredOutput(structuredOutput)) return 1;
-  return 0;
 }
 
 function collectAllMatches(

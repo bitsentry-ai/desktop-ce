@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   customerReportDisplayText, customerReportProvenance, formatCustomerReportMessage, parseCustomerReportMessage,
   REFUSED_BEFORE_WRITE, zonedLocalToIso, type CustomerReport, type CustomerReportInput, type CustomerReportStore,
-} from '../src/features/plugins/customer-reports'
-import { IntegrationOperationService, type IntegrationWriteRuntime } from '../src/features/plugins/integration-operations'
-import { StoredIntegrationOperations } from '../src/features/plugins/integration-operation-store'
-import type { DesktopPluginStoredAuthRecord } from '../src/features/plugins/desktop-plugin-auth-store'
-import type { DesktopPluginExecutionResult } from '../src/features/plugins/plugins.types'
-import { itopTicketMappingSchema } from '../src/features/plugins/itop-ticket-mapping'
+} from '../src/features/connectors/customer-reports'
+import { ConnectorOperationService, type ConnectorWriteRuntime } from '../src/features/connectors/connector-operations'
+import { StoredConnectorOperations } from '../src/features/connectors/connector-operation-store'
+import type { DesktopConnectorStoredAuthRecord } from '../src/features/connectors/desktop-connector-auth-store'
+import type { DesktopConnectorExecutionResult } from '../src/features/connectors/connectors.types'
+import { itopTicketMappingSchema } from '../src/features/connectors/itop-ticket-mapping'
 
 const report: CustomerReport = {
   id: '33333333-3333-4333-8333-333333333333', threadId: 'thread', clientRequestId: '44444444-4444-4444-8444-444444444444',
@@ -54,8 +54,8 @@ describe('customer report content', () => {
 })
 
 function memoryOperations() {
-  const records = new Map<string, DesktopPluginStoredAuthRecord>()
-  return new StoredIntegrationOperations({ get: async (id) => records.get(id) ?? {}, set: async (id, value) => { records.set(id, value); return value }, clear: async (id) => { records.delete(id) } })
+  const records = new Map<string, DesktopConnectorStoredAuthRecord>()
+  return new StoredConnectorOperations({ get: async (id) => records.get(id) ?? {}, set: async (id, value) => { records.set(id, value); return value }, clear: async (id) => { records.delete(id) } })
 }
 
 function memoryReports(rows: CustomerReport[]): CustomerReportStore & { rows: CustomerReport[] } {
@@ -79,7 +79,7 @@ function memoryReports(rows: CustomerReport[]): CustomerReportStore & { rows: Cu
 }
 
 const itopId = '22222222-2222-4222-8222-222222222222'
-function setup(executeResult: () => Promise<Partial<DesktopPluginExecutionResult>> = async () => ({ ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::7': { code: 0, key: 7, fields: { ref: 'R-000007' } } } } }), originField?: string) {
+function setup(executeResult: () => Promise<Partial<DesktopConnectorExecutionResult>> = async () => ({ ok: true, status: 200, data: { code: 0, objects: { 'UserRequest::7': { code: 0, key: 7, fields: { ref: 'R-000007' } } } } }), originField?: string) {
   const mapping = itopTicketMappingSchema.parse({
     className: 'UserRequest', fields: { title: 'title', description: 'description' }, ...(originField === undefined ? {} : { originField }),
     requiredFields: { create: [], acknowledge: [], assign: [], internal_log: [], public_log: [], resolve: [], close: [] }, stimuli: {},
@@ -87,13 +87,13 @@ function setup(executeResult: () => Promise<Partial<DesktopPluginExecutionResult
   const field = (key: string) => ({ key, label: key, type: key === 'fields' ? 'json' as const : 'string' as const, required: key === 'class' })
   const writes: unknown[] = []
   const runtime = {
-    connection: { id: itopId, name: 'Itop Bitsentry', pluginId: 'itop', target: 'https://itop.example', enabled: true, authMode: 'token', availability: 'configured', actions: [], ticketMapping: mapping, revision: '1' },
-    plugin: { id: 'itop', name: 'iTop', version: '1.0.0', description: 'Tickets', type: 'data_source', auth: { fields: [] }, actions: [{ id: 'create_object', title: 'Create', description: 'Create', riskLevel: 'write', fields: ['class', 'fields', 'outputFields', 'comment'].map(field) }] },
-    execute: vi.fn(async (request: unknown): Promise<DesktopPluginExecutionResult> => {
+    connection: { id: itopId, name: 'Itop Bitsentry', connectorId: 'itop', target: 'https://itop.example', enabled: true, authMode: 'token', availability: 'configured', actions: [], ticketMapping: mapping, revision: '1' },
+    connector: { id: 'itop', name: 'iTop', version: '1.0.0', description: 'Tickets', type: 'data_source', auth: { fields: [] }, actions: [{ id: 'create_object', title: 'Create', description: 'Create', riskLevel: 'write', fields: ['class', 'fields', 'outputFields', 'comment'].map(field) }] },
+    execute: vi.fn(async (request: unknown): Promise<DesktopConnectorExecutionResult> => {
       writes.push(request)
       const result = await executeResult()
       return {
-        pluginId: result.pluginId ?? 'itop',
+        connectorId: result.connectorId ?? 'itop',
         actionId: result.actionId ?? 'create_object',
         ok: result.ok ?? true,
         status: result.status ?? 200,
@@ -102,9 +102,9 @@ function setup(executeResult: () => Promise<Partial<DesktopPluginExecutionResult
       }
     }),
     read: vi.fn(),
-  } satisfies IntegrationWriteRuntime
+  } satisfies ConnectorWriteRuntime
   const reports = memoryReports([{ ...report }])
-  const service = new IntegrationOperationService(memoryOperations(), async () => runtime, reports)
+  const service = new ConnectorOperationService(memoryOperations(), async () => runtime, reports)
   const createInput = (title = 'HR portal timeout') => ({ class: 'UserRequest', fields: { title, private_log: { add_item: { message: customerReportProvenance(reports.rows[0]), format: 'text' } } }, outputFields: '*' })
   const propose = (title?: string) => service.propose('thread', { connectionId: itopId, actionId: 'create_object', input: createInput(title) }, { ticketOperation: 'create', customerReportId: report.id })
   return { service, reports, propose, writes, runtime }

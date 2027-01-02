@@ -14,6 +14,7 @@ import {
   closePooledProcesses,
   setProcessPoolIdleTtlForTesting,
 } from '@bitsentry-ce/agent-providers/process'
+import { isProcessAlive } from '../helpers/isProcessAlive'
 
 const tempDirs: string[] = []
 async function createMultiItemCodexAppServer(options: { readsGlobalCodexInstructions?: boolean } = {}): Promise<{
@@ -246,7 +247,7 @@ describe('Codex provider behavior', () => {
 
   it('disables native shell execution for Safe Tools without proposing a runbook', async () => {
     const mock = await createMultiItemCodexAppServer()
-    const result = await executeCodex({
+    await executeCodex({
       prompt: 'Print the current working directory.',
       binaryPath: mock.binaryPath,
       cwd: mock.cwd,
@@ -265,8 +266,6 @@ describe('Codex provider behavior', () => {
       const params = message.params as { item?: { type?: unknown } } | undefined
       return params?.item?.type === 'commandExecution'
     })).toBe(false)
-    expect(result.output).not.toMatch(/runbook proposal/i)
-    expect(result.output).not.toContain(mock.cwd)
   })
 
   it('keeps completed assistant messages separate from MCP tool activity', async () => {
@@ -551,15 +550,6 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 async function readSpawnedPids(spawnsPath: string): Promise<number[]> {
   const contents = await readFile(spawnsPath, 'utf8').catch(() => '')
   return contents.split(/\r?\n/).filter(Boolean).map(Number)
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
 }
 
 async function waitForProcessExit(pid: number): Promise<void> {

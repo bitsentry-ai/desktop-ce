@@ -1,118 +1,53 @@
-import { useId, useRef, useState, type ElementType, type ReactNode, type Ref } from "react";
-import { AlertTriangle, BookOpen, ChevronDown, Clock, FileText, Link2, Ticket, Webhook, X } from "lucide-react";
+import { useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { BookOpen, ChevronDown, Clock, FileText, X } from "lucide-react";
 import { useTranslation } from "@bitsentry-ce/i18n";
-import type { IntegrationOperation } from "@bitsentry-ce/core/features/plugins";
+import type { ConnectorOperation } from "@bitsentry-ce/core/features/connectors";
 import { Badge } from "../ui/badge";
-import { cn } from "../lib/utils";
-import type { ArtifactsFilter } from "./artifacts-panel-state";
 import type { useIncidentArtifactsData } from "./IncidentArtifactsPanel";
 import { RunbookResultsView } from "./IncidentArtifactsRail";
-import { useSourceActions } from "./IncidentIntegrationsRail";
-import { useOperationDecisions } from "./IntegrationActionsView";
-import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./IntegrationArtifactCards";
-import { needsReview, type IntegrationDelivery } from "./IntegrationDeliveriesView";
+import { useSourceActions } from "./IncidentConnectorsRail";
+import { useOperationDecisions } from "./ConnectorActionsView";
+import { AttentionRow, DeliveryItemCard, OperationCard, useOpenCards } from "./ConnectorArtifactCards";
+import { needsReview, type ConnectorDelivery } from "./ConnectorDeliveriesView";
 import {
-  IntegrationSourcesView,
+  ConnectorSourcesView,
   deadlineLevelLabel,
   deadlineSummary,
   resourceKey,
   useExecutionPanelState,
-} from "./IntegrationSourcesView";
+} from "./ConnectorSourcesView";
 import { KnowledgeExecutionPanel } from "./KnowledgeExecutionPanel";
 import { OverlayDrawer } from "../ui/overlay-drawer";
 
-const COUNT_PILL = "rounded-full bg-muted px-1.5 text-xs tabular-nums leading-5 text-muted-foreground";
-const EMPTY_NOTE = "py-2 text-sm text-muted-foreground";
 const ERROR_BOX = "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive";
+const ROWS = "divide-y divide-border/60";
 
-const shownCount = (failed: boolean, count: number): number | undefined => (failed && count === 0 ? undefined : count);
-
-function FilterChip({
-  active,
-  label,
-  count,
-  onSelect,
-}: {
-  active: boolean;
+function DrawerSection({ label, visible, sectionRef, children }: {
   label: string;
-  count: number;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onSelect}
-      className={cn(
-        "flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-10",
-        active ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-      )}
-    >
-      {label}
-      <span className={cn("tabular-nums", !active && "text-foreground/70")}>{count}</span>
-    </button>
-  );
-}
-
-function DrawerSection({ icon: Icon, label, count, visible, sectionRef, children }: {
-  icon: ElementType;
-  label: string;
-  count?: number;
   visible: boolean;
   sectionRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return (
     <section ref={sectionRef} aria-label={label} hidden={!visible}>
-      <div className="mb-3 flex items-center gap-2 text-foreground">
-        <Icon size={15} aria-hidden="true" className="text-muted-foreground" />
-        <h3 className="text-sm font-semibold">{label}</h3>
-        {count !== undefined && <span className={COUNT_PILL}>{count}</span>}
-      </div>
+      <h3 className="pb-1.5 text-xs font-medium text-muted-foreground">{label}</h3>
       {children}
     </section>
   );
 }
 
-function SavedRunbookFooter({ threadId, disabled, active }: { threadId: string; disabled: boolean; active: boolean }) {
-  const { t } = useTranslation();
-  const footerId = useId();
-  const [footerOpen, setFooterOpen] = useState(false);
-  return (
-    <div className="shrink-0 border-t border-border">
-      <button
-        type="button"
-        aria-expanded={footerOpen}
-        aria-controls={footerId}
-        onClick={() => { setFooterOpen((open) => !open); }}
-        className="flex w-full items-center gap-2 px-5 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
-      >
-        <BookOpen size={14} aria-hidden="true" />
-        <span className="flex-1">{t("incidents.artifactsPanel.runSavedRunbook")}</span>
-        <ChevronDown
-          size={14}
-          aria-hidden="true"
-          className={cn("text-muted-foreground transition-transform", footerOpen && "rotate-180")}
-        />
-      </button>
-      <div id={footerId} hidden={!footerOpen} className="max-h-[50vh] overflow-y-auto px-5 pb-4 sm:px-6">
-        <KnowledgeExecutionPanel threadId={threadId} disabled={disabled} active={active} hideTitle />
-      </div>
-    </div>
-  );
-}
+const scrollTo = (section: RefObject<HTMLElement | null>) => {
+  section.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+};
 
 /**
  * Every artifact of one incident in a drawer that slides over the chat from the right, so the conversation keeps its
- * width. What waits for the engineer is on top, and the filters narrow the rest to one kind. It closes with its close
- * button, Escape, or a click on the dimmed chat behind it. Its data, polling and approvals are the ones the CE
- * artifacts panel uses; sections stay mounted while closed or filtered out, so a half-filled review survives. A host
- * with no integrations, like Desktop, holds only runbook results and drafts: the drawer then shows no filters.
+ * width. What waits for the engineer is on top, then one section per kind that has items. It closes with its close
+ * button, Escape, or a click on the dimmed chat behind it. Sections stay mounted while closed or empty, so a
+ * half-filled review survives.
  */
 export default function IncidentArtifactsDrawer({
   isOpen,
-  filter,
-  onFilterChange,
   onClose,
   threadId,
   disabled,
@@ -120,8 +55,6 @@ export default function IncidentArtifactsDrawer({
   data,
 }: {
   isOpen: boolean;
-  filter: ArtifactsFilter;
-  onFilterChange: (filter: ArtifactsFilter) => void;
   onClose: () => void;
   threadId: string;
   disabled: boolean;
@@ -131,11 +64,12 @@ export default function IncidentArtifactsDrawer({
   const {
     sources, actions, deliveryRows, runbookResults, operationRows, deliveryList,
     pendingOperations, reviewDeliveries, dueTickets, now,
-    summary: { total, needYou }, resources, operations, deliveries,
+    summary: { needYou }, resources, operations, deliveries,
   } = data;
   const { summary: runbookSummary } = runbookResults;
   const { t } = useTranslation();
   const runbookSectionRef = useRef<HTMLElement>(null);
+  const sourcesSectionRef = useRef<HTMLElement>(null);
 
   const sourceActions = useSourceActions(resources, sources.refresh);
   const decisions = useOperationDecisions({ threadId, service: operations, onRefresh: actions.refresh });
@@ -149,50 +83,16 @@ export default function IncidentArtifactsDrawer({
     if (awaiting !== undefined) cards.show(`operation:${awaiting.id}`);
   }
 
-  const scrollToRunbooks = () => {
-    runbookSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  };
-
-  const everything = filter === "all";
-  const sectionOperations = operationRows.filter(
-    (row) => !everything || row.status !== "proposed",
-  );
-  const sectionDeliveries = deliveryList.filter(
-    (row) => !everything || !needsReview(row),
-  );
-  const showSources =
-    filter === "sources" ||
-    (everything && (sources.rows.length > 0 || sources.failed));
-  const showRunbooks =
-    filter === "runbooks" || (everything && runbookSummary.count > 0);
-  const showActions =
-    filter === "actions" ||
-    (everything &&
-      (sectionOperations.length > 0 || actions.failed || decisions.failed));
-  const showDeliveries =
-    deliveries !== undefined &&
-    (filter === "deliveries" ||
-      (everything && (sectionDeliveries.length > 0 || deliveryRows.failed)));
-  const runbooksOnly =
-    resources === undefined &&
-    operations === undefined &&
-    deliveries === undefined;
+  const sectionOperations = operationRows.filter((row) => row.status !== "proposed");
+  const sectionDeliveries = deliveryList.filter((row) => !needsReview(row));
+  const showSources = sources.rows.length > 0 || sources.failed || execution.visible;
+  const showRunbooks = runbookSummary.count > 0;
+  const showActions = sectionOperations.length > 0 || actions.failed || decisions.failed;
+  const showDeliveries = sectionDeliveries.length > 0 || deliveryRows.failed;
+  const nothingToShow = needYou === 0 && !showSources && !showRunbooks && !showActions && !showDeliveries;
   const title = t("incidents.artifactsPanel.title");
-  const nothingToShow =
-    everything &&
-    total === 0 &&
-    !sources.failed &&
-    !actions.failed &&
-    !deliveryRows.failed;
 
-  const categories: { key: ArtifactsFilter; label: string; count: number }[] = [
-    { key: "sources", label: t("incidents.integrationRail.sources"), count: sources.rows.length },
-    { key: "runbooks", label: t("incidents.artifactsPanel.filterRunbooks"), count: runbookSummary.count },
-    { key: "actions", label: t("incidents.integrationRail.ticketActions"), count: operationRows.length },
-    ...(deliveries === undefined ? [] : [{ key: "deliveries" as const, label: t("incidents.integrationRail.deliveries"), count: deliveryRows.rows.length }]),
-  ];
-
-  const operationCard = (row: IntegrationOperation) => {
+  const operationCard = (row: ConnectorOperation) => {
     if (operations === undefined) return null;
     const cardId = `operation:${row.id}`;
     return (
@@ -210,7 +110,7 @@ export default function IncidentArtifactsDrawer({
       />
     );
   };
-  const deliveryCard = (row: IntegrationDelivery) => {
+  const deliveryCard = (row: ConnectorDelivery) => {
     if (deliveries === undefined) return null;
     const cardId = `delivery:${row.id}`;
     return (
@@ -231,21 +131,8 @@ export default function IncidentArtifactsDrawer({
 
   return (
     <OverlayDrawer open={isOpen} onClose={onClose} label={title} data-tour="incidents-artifacts-rail">
-      <div className="flex items-start gap-3 px-5 pb-3 pt-5 sm:px-6">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold leading-7 tracking-[-0.015em]">{title}</h2>
-          <p className="truncate text-[13px] text-muted-foreground">
-            {t("incidents.artifactsPanel.itemCount", { count: total })}
-            {needYou > 0 && (
-              <>
-                {" · "}
-                <span className="font-medium text-primary">
-                  {t("incidents.artifactsPanel.needYou", { count: needYou })}
-                </span>
-              </>
-            )}
-          </p>
-        </div>
+      <div className="flex items-center gap-3 px-5 pb-3 pt-5 sm:px-6">
+        <h2 className="min-w-0 flex-1 text-lg font-semibold leading-7 tracking-[-0.015em]">{title}</h2>
         <button
           type="button"
           onClick={onClose}
@@ -256,58 +143,19 @@ export default function IncidentArtifactsDrawer({
         </button>
       </div>
 
-      {!runbooksOnly && (
-        <div
-          role="group"
-          aria-label={t("incidents.artifactsPanel.filters")}
-          className="flex flex-wrap gap-1.5 border-b border-border px-5 pb-4 sm:px-6"
-        >
-          <FilterChip
-            active={everything}
-            label={t("incidents.artifactsPanel.filterAll")}
-            count={total}
-            onSelect={() => {
-              onFilterChange("all");
-            }}
-          />
-          {categories
-            .filter((category) => category.count > 0 || category.key === filter)
-            .map((category) => (
-              <FilterChip
-                key={category.key}
-                active={filter === category.key}
-                label={category.label}
-                count={category.count}
-                onSelect={() => {
-                  onFilterChange(category.key);
-                }}
-              />
-            ))}
-        </div>
-      )}
-
-      <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 py-5 sm:px-6">
-        {everything && needYou > 0 && (
-          <section
-            aria-label={t("incidents.artifactsPanel.needsYouTitle")}
-            className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3"
-          >
-            <h3 className="flex items-center gap-1.5 px-1 text-sm font-semibold text-primary">
-              <AlertTriangle size={14} aria-hidden="true" />
-              {t("incidents.artifactsPanel.needsYouTitle")}
-              <span className="rounded-full bg-primary/10 px-1.5 text-xs tabular-nums leading-5">{needYou}</span>
-            </h3>
+      <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pb-5 pt-2 sm:px-6">
+        <DrawerSection label={t("incidents.artifactsPanel.needsYouTitle")} visible={needYou > 0}>
+          <div className={ROWS}>
             {runbookSummary.pendingDrafts.map((draft) => (
               <AttentionRow
                 key={draft.proposalId}
                 icon={FileText}
                 title={draft.title}
                 actionLabel={t("incidents.artifactsPanel.review")}
-                onAction={() => { runbookResults.selectDraft(draft.proposalId); scrollToRunbooks(); }}
+                onAction={() => { runbookResults.selectDraft(draft.proposalId); scrollTo(runbookSectionRef); }}
                 subtitle={[
                   t(draft.kind === "create_new_runbook" ? "common.incidentArtifactsRail.proposal.newRunbook" : "common.incidentArtifactsRail.proposal.runbookUpdate"),
                   t("common.incidentArtifactsRail.proposal.versionOption", { version: draft.version }),
-                  t("incidents.artifactsPanel.pendingApproval"),
                 ].join(" · ")}
               />
             ))}
@@ -318,8 +166,8 @@ export default function IncidentArtifactsDrawer({
                   key={`deadline:${resourceKey(row)}`}
                   icon={Clock}
                   title={row.title}
-                  actionLabel={t("incidents.integrationResources.deadlines.view")}
-                  onAction={() => { onFilterChange("sources"); }}
+                  actionLabel={t("incidents.connectorResources.deadlines.view")}
+                  onAction={() => { scrollTo(sourcesSectionRef); }}
                   subtitle={`${deadlineLevelLabel(level, t)} · ${due.detail}`}
                   badge={<Badge variant={due.variant} className="whitespace-nowrap">{due.label}</Badge>}
                 />
@@ -333,7 +181,7 @@ export default function IncidentArtifactsDrawer({
                 icon={FileText}
                 title={run.title}
                 actionLabel={t("incidents.artifactsPanel.viewRun")}
-                onAction={() => { runbookResults.selectRun(run.key); scrollToRunbooks(); }}
+                onAction={() => { runbookResults.selectRun(run.key); scrollTo(runbookSectionRef); }}
                 subtitle={t("common.incidentArtifactsRail.stepsComplete", {
                   completed: run.completedSteps,
                   total: run.totalSteps,
@@ -345,16 +193,23 @@ export default function IncidentArtifactsDrawer({
                 }
               />
             ))}
-          </section>
-        )}
+          </div>
+        </DrawerSection>
 
         <DrawerSection
-          icon={Link2}
-          label={t("incidents.integrationRail.sources")}
-          count={shownCount(sources.failed, sources.rows.length)}
-          visible={showSources}
+          label={t("incidents.artifactsPanel.filterRunbooks")}
+          visible={showRunbooks}
+          sectionRef={runbookSectionRef}
         >
-          <IntegrationSourcesView
+          <RunbookResultsView results={runbookResults} onRevisionRequested={onRevisionRequested} />
+        </DrawerSection>
+
+        <DrawerSection
+          label={t("incidents.connectorRail.sources")}
+          visible={showSources}
+          sectionRef={sourcesSectionRef}
+        >
+          <ConnectorSourcesView
             threadId={threadId}
             rows={sources.rows}
             failed={sources.failed}
@@ -364,62 +219,32 @@ export default function IncidentArtifactsDrawer({
             actionError={sourceActions.error}
             showExecution={false}
           />
+          {execution.visible && (
+            <details className="group border-t border-border/60">
+              <summary className="flex cursor-pointer list-none items-center gap-3 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                <BookOpen size={15} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+                <span className="flex-1">{t("incidents.artifactsPanel.runSavedRunbook")}</span>
+                <ChevronDown size={14} aria-hidden="true" className="text-muted-foreground transition-transform group-open:rotate-180" />
+              </summary>
+              <KnowledgeExecutionPanel threadId={threadId} disabled={disabled || sourceActions.busy} active={execution.anySelected} hideTitle />
+            </details>
+          )}
         </DrawerSection>
 
-        <DrawerSection
-          icon={FileText}
-          label={t("common.incidentArtifactsRail.runbookResults")}
-          count={runbookSummary.count}
-          visible={showRunbooks}
-          sectionRef={runbookSectionRef}
-        >
-          <RunbookResultsView results={runbookResults} onRevisionRequested={onRevisionRequested} />
+        <DrawerSection label={t("incidents.connectorRail.ticketActions")} visible={showActions}>
+          {(actions.failed || decisions.failed) && (
+            <p role="alert" className={ERROR_BOX}>{t("incidents.connectorWrites.error")}</p>
+          )}
+          <div className={ROWS}>{sectionOperations.map(operationCard)}</div>
         </DrawerSection>
 
-        <DrawerSection
-          icon={Ticket}
-          label={t("incidents.integrationRail.ticketActions")}
-          count={shownCount(actions.failed, operationRows.length)}
-          visible={showActions}
-        >
-          <div className="space-y-2">
-            {(actions.failed || decisions.failed) && (
-              <p role="alert" className={ERROR_BOX}>
-                {t("incidents.integrationWrites.error")}
-              </p>
-            )}
-            {sectionOperations.map(operationCard)}
-            {operationRows.length === 0 && !actions.failed && (
-              <p className={EMPTY_NOTE}>{t("incidents.integrationRail.noActions")}</p>
-            )}
-          </div>
+        <DrawerSection label={t("incidents.connectorRail.deliveries")} visible={showDeliveries}>
+          {deliveryRows.failed && <p role="alert" className={ERROR_BOX}>{t("incidents.deliveries.error")}</p>}
+          <div className={ROWS}>{sectionDeliveries.map(deliveryCard)}</div>
         </DrawerSection>
 
-        <DrawerSection
-          icon={Webhook}
-          label={t("incidents.integrationRail.deliveries")}
-          count={shownCount(deliveryRows.failed, deliveryRows.rows.length)}
-          visible={showDeliveries}
-        >
-          <div className="space-y-2">
-            {deliveryRows.failed && <p role="alert" className={ERROR_BOX}>{t("incidents.deliveries.error")}</p>}
-            {sectionDeliveries.map(deliveryCard)}
-            {deliveryRows.rows.length === 0 && !deliveryRows.failed && (
-              <p className={EMPTY_NOTE}>{t("incidents.integrationRail.noDeliveries")}</p>
-            )}
-          </div>
-        </DrawerSection>
-
-        {nothingToShow && <p className={EMPTY_NOTE}>{t("incidents.artifactsPanel.empty")}</p>}
+        {nothingToShow && <p className="text-sm text-muted-foreground">{t("incidents.artifactsPanel.empty")}</p>}
       </div>
-
-      {execution.visible && (
-        <SavedRunbookFooter
-          threadId={threadId}
-          disabled={disabled || sourceActions.busy}
-          active={execution.anySelected}
-        />
-      )}
     </OverlayDrawer>
   );
 }

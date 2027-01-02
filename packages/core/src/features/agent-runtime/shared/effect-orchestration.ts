@@ -80,12 +80,7 @@ function linkAbortSignals(signals: readonly AbortSignal[]): LinkedAbortSignal {
   const controller = new AbortController();
   const abort = () => controller.abort();
 
-  for (const signal of signals) {
-    if (signal.aborted) {
-      abort();
-      break;
-    }
-  }
+  if (signals.some((signal) => signal.aborted)) abort();
 
   const activeSignals = signals.filter((signal) => !signal.aborted);
   for (const signal of activeSignals) {
@@ -180,15 +175,18 @@ export async function runOrchestratedOperation<T>(
   }
 
   const outcome = await Effect.runPromise(Effect.either(boundedOperation));
+  const trace = {
+    operation: options.operation,
+    executionId: options.executionId,
+    provider: options.provider,
+    attempt: options.attempt,
+    timeoutMs: options.timeoutMs ?? undefined,
+    elapsedMs: Date.now() - startedAt,
+  };
   if (outcome._tag === "Left") {
     const error = outcome.left;
     emitTrace(options.onTrace, {
-      operation: options.operation,
-      executionId: options.executionId,
-      provider: options.provider,
-      attempt: options.attempt,
-      timeoutMs: options.timeoutMs ?? undefined,
-      elapsedMs: Date.now() - startedAt,
+      ...trace,
       outcome: "failed",
       failureKind: error.kind,
       cancellationSource: getCancellationSource(error.kind),
@@ -196,14 +194,6 @@ export async function runOrchestratedOperation<T>(
     throw error;
   }
 
-  emitTrace(options.onTrace, {
-    operation: options.operation,
-    executionId: options.executionId,
-    provider: options.provider,
-    attempt: options.attempt,
-    timeoutMs: options.timeoutMs ?? undefined,
-    elapsedMs: Date.now() - startedAt,
-    outcome: "succeeded",
-  });
+  emitTrace(options.onTrace, { ...trace, outcome: "succeeded" });
   return outcome.right;
 }
