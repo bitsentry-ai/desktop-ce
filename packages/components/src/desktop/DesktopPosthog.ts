@@ -3,7 +3,7 @@ import type { JsonInputObject } from '../json.types'
 type DesktopPosthogClient = {
   init: (apiKey: string, options: JsonInputObject) => void
   capture: (event: string, properties?: JsonInputObject) => void
-  captureException?: (error: unknown) => void
+  captureException?: (error: unknown, properties?: JsonInputObject) => void
 }
 
 export type DesktopPosthogApi = {
@@ -17,13 +17,13 @@ type ConfigureDesktopPosthogRuntimeInput = {
   loadPosthogClient: () => Promise<DesktopPosthogClient>
   posthogKey?: string
   posthogHost?: string
-  productName?: string
 }
 
 type DesktopAnalyticsContext = {
   installationId: string | null
   telemetryEnabled: boolean
   shouldCaptureFirstRun: boolean
+  product: string
   appVersion: string
   releaseChannel: string
   platform: string
@@ -67,7 +67,6 @@ let loadConfiguredPosthogClient: (() => Promise<DesktopPosthogClient>) | null = 
 let configuredPosthogClient: DesktopPosthogClient | null = null
 let POSTHOG_KEY = ''
 let POSTHOG_HOST = 'https://us.i.posthog.com'
-let PRODUCT_NAME = 'bitsentry-desktop'
 let initialized = false
 let initPromise: Promise<void> | null = null
 let analyticsContext: DesktopAnalyticsContext | null = null
@@ -97,13 +96,11 @@ export function configureDesktopPosthogRuntime({
   loadPosthogClient,
   posthogKey,
   posthogHost,
-  productName,
 }: ConfigureDesktopPosthogRuntimeInput): DesktopPosthogApi {
   loadConfiguredPosthogClient = loadPosthogClient
   configuredPosthogClient = null
   POSTHOG_KEY = envString(posthogKey)
   POSTHOG_HOST = envString(posthogHost, 'https://us.i.posthog.com')
-  PRODUCT_NAME = envString(productName, 'bitsentry-desktop')
   return {
     initDesktopAnalytics,
     captureDesktopAnalyticsEvent,
@@ -121,9 +118,9 @@ function warnPostHogFailure(action: string, error: unknown): void {
   console.warn(`[posthog] Failed to ${action}`, error)
 }
 
-function withDefaultProperties(properties: JsonInputObject | undefined) {
+function withDefaultProperties(properties?: JsonInputObject) {
   return {
-    product: PRODUCT_NAME,
+    product: analyticsContext?.product,
     app_version: analyticsContext?.appVersion,
     release_channel: analyticsContext?.releaseChannel,
     platform: analyticsContext?.platform,
@@ -221,7 +218,7 @@ function flushPendingExceptions(): void {
   while (pendingExceptions.length > 0) {
     const error = pendingExceptions.shift()
     try {
-      configuredPosthogClient.captureException(error)
+      configuredPosthogClient.captureException(error, withDefaultProperties())
       logPostHog('Captured queued desktop analytics exception')
     } catch (captureError: unknown) {
       warnPostHogFailure('capture queued desktop exception', captureError)
@@ -353,7 +350,7 @@ export function captureDesktopAnalyticsException(error: unknown): void {
     return
   }
   try {
-    configuredPosthogClient.captureException(error)
+    configuredPosthogClient.captureException(error, withDefaultProperties())
     logPostHog('Captured desktop analytics exception')
   } catch (captureError: unknown) {
     warnPostHogFailure('capture desktop exception', captureError)

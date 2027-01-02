@@ -4,8 +4,8 @@ import {
   setTelemetryEnabled,
   type DesktopTelemetrySettingsDb,
 } from './desktop-telemetry-consent'
+import { getDesktopEditionIdentity, type DesktopEdition } from '../desktop/desktop-edition-identity'
 
-const PRODUCT_NAME = 'bitsentry-desktop'
 const PRIVACY_SENSITIVE_INTEGRATIONS = new Set([
   'ContextLines',
   'LocalVariables',
@@ -98,8 +98,8 @@ export interface DesktopSentryApi {
     db: DesktopTelemetrySettingsDb,
     enabled: boolean,
   ): Promise<void>
-  initSentryMain(): Promise<void>
-  initSentryIfEnabled(db: DesktopTelemetrySettingsDb): Promise<void>
+  initSentryMain(edition: DesktopEdition): Promise<void>
+  initSentryIfEnabled(db: DesktopTelemetrySettingsDb, edition: DesktopEdition): Promise<void>
   closeSentry(): Promise<void>
   captureException(error: unknown, context?: JsonObject): void
   captureMessage(message: string, level?: DesktopSentryLevel): void
@@ -136,7 +136,7 @@ export function createDesktopSentry(
     return sentryLoadPromise
   }
 
-  async function initSentryMain(): Promise<void> {
+  async function initSentryMain(edition: DesktopEdition): Promise<void> {
     if (initialized || options.dsn.length === 0) {
       if (options.dsn.length === 0) {
         options.logger.info('[sentry] No DSN configured, skipping initialization')
@@ -150,7 +150,8 @@ export function createDesktopSentry(
       environment = 'desktop-development'
     }
     const appVersion = options.runtime.getRuntimeAppVersion()
-    const release = `${PRODUCT_NAME}@${appVersion}`
+    const product = getDesktopEditionIdentity(edition).telemetryProduct
+    const release = `${product}@${appVersion}`
 
     SentryMain.init({
       dsn: options.dsn,
@@ -174,7 +175,7 @@ export function createDesktopSentry(
       },
     })
 
-    SentryMain.setTag('product', PRODUCT_NAME)
+    SentryMain.setTag('product', product)
     SentryMain.setTag('runtime', 'main')
     SentryMain.setTag('release_channel', options.releaseChannel)
     SentryMain.setContext('desktop_app', {
@@ -214,11 +215,11 @@ export function createDesktopSentry(
 
     initSentryMain,
 
-    async initSentryIfEnabled(db: DesktopTelemetrySettingsDb): Promise<void> {
+    async initSentryIfEnabled(db: DesktopTelemetrySettingsDb, edition: DesktopEdition): Promise<void> {
       try {
         const enabled = await isTelemetryEnabled(db)
         if (enabled) {
-          await initSentryMain()
+          await initSentryMain(edition)
         }
       } catch (error: unknown) {
         options.logger.warn(

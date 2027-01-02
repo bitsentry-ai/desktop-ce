@@ -144,6 +144,7 @@ type AnalyticsContext = {
   installationId: string | null
   telemetryEnabled: boolean
   shouldCaptureFirstRun: boolean
+  product: string
   appVersion: string
   releaseChannel: string
   platform: string

@@ -3,6 +3,7 @@ import {
   isTelemetryEnabled,
   type DesktopTelemetrySettingsDb,
 } from './desktop-telemetry-consent'
+import { getDesktopEditionIdentity, type DesktopEdition } from '../desktop/desktop-edition-identity'
 
 const INSTALLATION_ID_KEY = 'analytics.installationId'
 const FIRST_LAUNCHED_AT_KEY = 'analytics.desktopFirstLaunchedAt'
@@ -15,6 +16,7 @@ export interface DesktopAnalyticsContext {
   installationId: string | null
   telemetryEnabled: boolean
   shouldCaptureFirstRun: boolean
+  product: string
   appVersion: string
   releaseChannel: string
   platform: NodeJS.Platform
@@ -69,7 +71,9 @@ async function hasRecordedFirstLaunch(db: DesktopAnalyticsSettingsDb): Promise<b
 export async function getDesktopAnalyticsContext(
   db: DesktopAnalyticsSettingsDb,
   runtime: DesktopAnalyticsRuntime,
+  edition: DesktopEdition,
 ): Promise<DesktopAnalyticsContext> {
+  const product = getDesktopEditionIdentity(edition).telemetryProduct
   const [firstLaunchRecorded, firstRunCapturedAt, telemetryEnabled] = await Promise.all([
     hasRecordedFirstLaunch(db),
     findSetting(db, FIRST_RUN_CAPTURED_AT_KEY),
@@ -87,6 +91,7 @@ export async function getDesktopAnalyticsContext(
       installationId: null,
       telemetryEnabled,
       shouldCaptureFirstRun: false,
+      product,
       appVersion,
       releaseChannel: RELEASE_CHANNEL,
       platform: process.platform,
@@ -102,6 +107,7 @@ export async function getDesktopAnalyticsContext(
     shouldCaptureFirstRun:
       !firstLaunchRecorded &&
       firstRunCapturedAt?.value === undefined,
+    product,
     appVersion,
     releaseChannel: RELEASE_CHANNEL,
     platform: process.platform,

@@ -36,7 +36,7 @@ export type DesktopSentryRuntimeModule = {
 }
 
 type DesktopSentryBridge = {
-  analytics: { getContext: () => Promise<{ appVersion: string; releaseChannel: string; platform: string | number }> }
+  analytics: { getContext: () => Promise<{ product: string; appVersion: string; releaseChannel: string; platform: string | number }> }
   sentry: { rendererShouldInit: () => Promise<boolean> }
 }
 
@@ -44,18 +44,14 @@ const TRACES_SAMPLE_RATE = 0.2
 const PROFILE_SESSION_SAMPLE_RATE = 0.1
 
 let initialized = false
-let PRODUCT_NAME = 'bitsentry-desktop'
 let configuredSentryRuntime: DesktopSentryRuntime | null = null
 
 export function configureDesktopSentryRuntime({
   loadSentryRuntime,
-  productName,
 }: {
   loadSentryRuntime: () => Promise<DesktopSentryRuntimeModule>
-  productName?: string
 }): DesktopSentryApi {
   configuredSentryRuntime = null
-  if (typeof productName === 'string' && productName.trim().length > 0) PRODUCT_NAME = productName.trim()
   return {
     initSentryRenderer: () => initSentryRenderer(loadSentryRuntime),
     captureRendererException,
@@ -99,10 +95,11 @@ async function initSentryRenderer(loadSentryRuntime: () => Promise<DesktopSentry
     return
   }
 
-  let analyticsContext: { appVersion: string; releaseChannel: string; platform: string } | undefined
+  let analyticsContext: { product: string; appVersion: string; releaseChannel: string; platform: string } | undefined
   try {
     const context = await getDesktopSentryBridge().analytics.getContext()
     analyticsContext = {
+      product: context.product,
       appVersion: context.appVersion,
       releaseChannel: context.releaseChannel,
       platform: String(context.platform),
@@ -122,9 +119,9 @@ async function initSentryRenderer(loadSentryRuntime: () => Promise<DesktopSentry
       },
       reactInit,
     )
-    sentryRuntime.setTag('product', PRODUCT_NAME)
     sentryRuntime.setTag('runtime', 'renderer')
     if (analyticsContext !== undefined) {
+      sentryRuntime.setTag('product', analyticsContext.product)
       sentryRuntime.setTag('release_channel', analyticsContext.releaseChannel)
       sentryRuntime.setTag('platform', analyticsContext.platform)
       sentryRuntime.setContext('desktop_app', analyticsContext)

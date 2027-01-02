@@ -4,6 +4,7 @@ import {
   type DesktopSentryPort,
   type DesktopSentrySpan,
 } from '@bitsentry-ce/core/features/analytics'
+import type { DesktopEdition } from '@bitsentry-ce/core/features/desktop/desktop-edition-identity'
 import { getRuntimeAppVersion } from './electron-app.js'
 
 declare global {
@@ -46,8 +47,8 @@ const desktopSentry = createDesktopSentryBindings({
 export function hasSentryDsn() { return desktopSentry.hasSentryDsn(); }
 export function isSentryEnabled(...args: Parameters<typeof desktopSentry.isSentryEnabled>) { return desktopSentry.isSentryEnabled(...args); }
 export function setSentryEnabled(...args: Parameters<typeof desktopSentry.setSentryEnabled>) { return desktopSentry.setSentryEnabled(...args); }
-export function initSentryMain() { return desktopSentry.initSentryMain(); }
-export function initSentryIfEnabled(...args: Parameters<typeof desktopSentry.initSentryIfEnabled>) { return desktopSentry.initSentryIfEnabled(...args); }
+export function initSentryMain(edition: DesktopEdition = 'ce') { return desktopSentry.initSentryMain(edition); }
+export function initSentryIfEnabled(db: Parameters<typeof desktopSentry.initSentryIfEnabled>[0], edition: DesktopEdition = 'ce') { return desktopSentry.initSentryIfEnabled(db, edition); }
 export function closeSentry() { return desktopSentry.closeSentry(); }
 export function captureException(...args: Parameters<typeof desktopSentry.captureException>) {
   desktopSentry.captureException(...args)
