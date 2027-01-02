@@ -30,7 +30,7 @@ Connectors and MCP.
 - **runbooks:** Hide typed logins in the runbook copy of a run ([#515](https://github.com/bitsentry-ai/desktop-ce/pull/515))
 - **release:** Build the Mac app again, and give every connector its real version
 - **tickets:** Guard public log placeholders and map my bucket to itop ([#501](https://github.com/bitsentry-ai/desktop-ce/pull/501))
-- **release:** Send usage and crash reports again. The apps before 0.12.15 had no address to send them to
+- **release:** Send usage and crash reports again. The apps before 0.12.15 had no address to send them to, and missed a part of the crash reporter
 
 ## 0.11.43 - 2026-12-29
 
