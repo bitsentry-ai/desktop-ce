@@ -11,6 +11,7 @@ const PRIVACY_SENSITIVE_INTEGRATIONS = new Set([
   'LocalVariables',
   'LocalVariablesAsync',
   'Screenshots',
+  'SentryMinidump',
 ])
 
 type DesktopSentryLevel = 'info' | 'warning' | 'error'
