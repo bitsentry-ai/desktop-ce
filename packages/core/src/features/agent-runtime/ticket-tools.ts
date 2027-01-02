@@ -3,8 +3,8 @@ import type { JsonObject } from "../../shared/json";
 import { z } from "zod";
 import type { HostToolContext } from "./host-tools";
 import { runConnectorTool } from "./connector-tools";
-import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping } from "../connectors/itop-ticket-mapping";
-import { readItopTicketState } from "../connectors/read-itop-ticket-state";
+import { customerReportOrigin, isItopParentTicketClass, itopPublicLogFields, itopTicketMappingFor, sameItopClass, ticketWriteOperationSchema, type ItopTicketMapping, type TicketWriteOperation } from "../connectors/itop-ticket-mapping";
+import { readItopTicketFields, readItopTicketState } from "../connectors/read-itop-ticket-state";
 import { attributeName, oqlString, resolveTicketLookups } from "./resolve-ticket-lookups";
 import { refuseUnfilledPublicLogPlaceholders } from "./refuse-unfilled-public-log-placeholders";
 import { customerReportCorrected, customerReportProvenance, type CustomerReport } from "../connectors/customer-reports";
@@ -59,22 +59,35 @@ function createRequest(common: { class: string; fields: JsonObject; outputFields
   } } };
 }
 
+function numericTicketId({ ticketId = "" }: TicketOperationInput): number | undefined {
+  const id = Number(ticketId);
+  return /^\d+$/.test(ticketId) && Number.isSafeInteger(id) && id >= 1 ? id : undefined;
+}
+function attributeOf(mapping: ItopTicketMapping, key: string): string {
+  return Object.hasOwn(mapping.fields, key) ? mapping.fields[key] ?? key : key;
+}
+function byAttribute(mapping: ItopTicketMapping, fields: JsonObject): JsonObject {
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [attributeOf(mapping, key), value]));
+}
+/** The fields the connection requires for an operation that the write leaves empty, by their configured names. */
+function missingRequiredFields(mapping: ItopTicketMapping, operation: TicketWriteOperation, fields: JsonObject): string[] {
+  return mapping.requiredFields[operation].filter((key) => [undefined, null, ""].includes(fields[attributeOf(mapping, key)] as string | null | undefined));
+}
+
 function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping, report?: CustomerReport): TicketMutation | ToolResult {
   if (input.operation === "search" || input.operation === "read") return clarification("Use a read operation.");
   // Defaults describe a new ticket; a log entry or lifecycle change must not overwrite fields of an existing one.
   const supplied = input.operation === "create" ? { ...mapping.defaults, ...input.fields } : { ...input.fields };
   const unknown = Object.keys(supplied).filter((key) => !Object.hasOwn(mapping.fields, key) && !attributeName.test(key));
   if (unknown.length > 0) return clarification("These are not iTop attribute names. Use the attribute names iTop shows for the class.", unknown);
-  const attribute = (key: string) => Object.hasOwn(mapping.fields, key) ? mapping.fields[key] : key;
-  const fields = Object.fromEntries(Object.entries(supplied).map(([key, value]) => [attribute(key), value]));
-  const missing = mapping.requiredFields[input.operation].filter((key) => fields[attribute(key)] === undefined || fields[attribute(key)] === null || fields[attribute(key)] === "");
+  const fields = byAttribute(mapping, supplied);
+  const missing = missingRequiredFields(mapping, input.operation, fields);
   if (missing.length > 0) return clarification("Ask the engineer for the configured required ticket fields.", missing);
   const statusFields = [...new Set(["status", mapping.statusField])].filter((field) => field in fields);
   if (statusFields.length > 0) return clarification("Change the ticket status with a lifecycle operation such as assign, resolve or close, not by setting a status field.", statusFields);
   const common = { class: mapping.className, fields, outputFields: "*", comment: "BitSentry chat: engineer-reviewed ticket operation" };
   if (input.operation === "create") return createRequest(common, mapping, report);
   const id = Number(input.ticketId);
-  if (!/^\d+$/.test(input.ticketId ?? "") || !Number.isSafeInteger(id) || id < 1) return clarification("Read the ticket first and use its unambiguous numeric external ID.", ["ticketId"]);
   if (input.operation === "internal_log" || input.operation === "public_log") {
     if (!input.message) return clarification("Ask the engineer for the log entry content.", ["message"]);
     const field = input.operation === "public_log" ? mapping.publicLogField : mapping.internalLogField;
@@ -86,10 +99,10 @@ function mutationRequest(input: TicketOperationInput, mapping: ItopTicketMapping
   return { actionId: "apply_stimulus", input: { ...common, id, stimulus: transition.stimulus }, ...(transition.from === undefined ? {} : { allowedStates: transition.from }) };
 }
 
-/** Reads the mapped status field of one ticket through the selected connection's read path. */
-async function readTicketState(context: HostToolContext, connectionId: string, mapping: ItopTicketMapping, id: unknown, connectors: Parameters<typeof runConnectorTool>[1]): Promise<{ state: string } | ToolResult> {
+/** Reads some attributes of one ticket through the selected connection's read path. */
+async function readTicketAttributes(context: HostToolContext, connectionId: string, mapping: ItopTicketMapping, id: unknown, attributes: string[], connectors: Parameters<typeof runConnectorTool>[1]): Promise<{ payload: unknown } | ToolResult> {
   const read = await runConnectorTool(context.connectorConnections, connectors, {
-    connectionId, actionId: "get_object", input: { class: mapping.className, id: jsonValueSchema.parse(id), outputFields: mapping.statusField },
+    connectionId, actionId: "get_object", input: { class: mapping.className, id: jsonValueSchema.parse(id), outputFields: attributes.join(",") },
   }, "read", { capture: false });
   if (read.output === undefined) {
     const code = (JSON.parse(read.error ?? "{}") as { code?: unknown }).code;
@@ -98,11 +111,34 @@ async function readTicketState(context: HostToolContext, connectionId: string, m
   try {
     const { content, truncated } = JSON.parse(read.output) as { content: string; truncated: boolean };
     if (truncated) return stateUnavailable("RESPONSE_TRUNCATED");
-    const state = readItopTicketState(JSON.parse(content), mapping.statusField);
-    return state === undefined ? stateUnavailable("STATUS_FIELD_MISSING") : { state };
+    return { payload: JSON.parse(content) as unknown };
   } catch {
     return stateUnavailable("UNREADABLE_RESPONSE");
   }
+}
+
+/** iTop returns "0" for a link that is not set, such as a ticket without a service. */
+const ITOP_EMPTY_VALUES: readonly string[] = ["", "0"];
+
+/**
+ * An assignment keeps the required fields the ticket already has, such as its request type, so the engineer is not asked
+ * for them. The team and the agent are never filled in: they are what the assignment decides, so they must be named.
+ */
+async function keepRequiredAssignFields(context: HostToolContext, input: TicketOperationInput, mapping: ItopTicketMapping, connectors: Parameters<typeof runConnectorTool>[1]): Promise<TicketOperationInput> {
+  const id = numericTicketId(input);
+  if (input.operation !== "assign" || id === undefined) return input;
+  const decided = ["team", "agent", "team_id", "agent_id"].map((key) => attributeOf(mapping, key));
+  const attributes = missingRequiredFields(mapping, "assign", byAttribute(mapping, input.fields))
+    .map((key) => attributeOf(mapping, key)).filter((attribute) => !decided.includes(attribute));
+  if (attributes.length === 0) return input;
+  const read = await readTicketAttributes(context, input.connectionId, mapping, id, attributes, connectors);
+  const ticket = "payload" in read ? readItopTicketFields(read.payload) ?? {} : {};
+  const kept = attributes.flatMap((attribute) => {
+    const value = ticket[attribute];
+    const usable = (typeof value === "string" || typeof value === "number") && !ITOP_EMPTY_VALUES.includes(String(value).trim());
+    return usable ? [[attribute, value]] : [];
+  });
+  return { ...input, fields: { ...input.fields, ...Object.fromEntries(kept) as JsonObject } };
 }
 
 function readOperation(
@@ -121,15 +157,17 @@ async function checkTicketState(
   context: HostToolContext, input: TicketOperationInput, mapping: ItopTicketMapping, id: unknown, allowedStates: string[],
   connectors: Parameters<typeof runConnectorTool>[1],
 ): Promise<ObservedTicketState | ToolResult> {
-  const observed = await readTicketState(context, input.connectionId, mapping, id, connectors);
-  if (!("state" in observed)) return observed;
-  if (!allowedStates.includes(observed.state)) {
+  const read = await readTicketAttributes(context, input.connectionId, mapping, id, [mapping.statusField], connectors);
+  if (!("payload" in read)) return read;
+  const state = readItopTicketState(read.payload, mapping.statusField);
+  if (state === undefined) return stateUnavailable("STATUS_FIELD_MISSING");
+  if (!allowedStates.includes(state)) {
     return { error: JSON.stringify({
-      code: "INVALID_TICKET_STATE", operation: input.operation, currentState: observed.state, allowedStates,
-      message: `The ticket is in state "${observed.state}"; ${input.operation} is only allowed from: ${allowedStates.join(", ")}. No proposal was created.`,
+      code: "INVALID_TICKET_STATE", operation: input.operation, currentState: state, allowedStates,
+      message: `The ticket is in state "${state}"; ${input.operation} is only allowed from: ${allowedStates.join(", ")}. No proposal was created.`,
     }) };
   }
-  return { field: mapping.statusField, value: observed.state, allowedStates };
+  return { field: mapping.statusField, value: state, allowedStates };
 }
 
 /** iTop applies a write on the parent Ticket class by the object's real class, whose rules are not known beforehand. */
@@ -163,6 +201,16 @@ async function resolveStoredReference(context: HostToolContext, input: TicketOpe
   return { ...input, ticketId: match.externalId, ...(linkedClass === undefined ? {} : { class: linkedClass }) };
 }
 
+/**
+ * The write with its ticket's numeric ID. This is checked before the required fields: the ticket may already have them,
+ * and then the engineer should not be asked for them.
+ */
+async function resolveWriteTarget(context: HostToolContext, input: TicketOperationInput, configured: ItopTicketMapping | undefined): Promise<TicketOperationInput | ToolResult> {
+  const resolved = await resolveStoredReference(context, input, configured);
+  if (!("connectionId" in resolved) || resolved.operation === "create" || numericTicketId(resolved) !== undefined) return resolved;
+  return clarification("Read the ticket first and use its unambiguous numeric external ID.", ["ticketId"]);
+}
+
 /** The report named by a create, read from this conversation only. */
 async function customerReportFor(context: HostToolContext, input: TicketOperationInput): Promise<CustomerReport | ToolResult | undefined> {
   if (input.customerReportId === undefined) return undefined;
@@ -181,12 +229,12 @@ export async function ticketOperation(context: HostToolContext, input: TicketOpe
   if (input.operation === "read" || input.operation === "search") {
     return readOperation(context, input, readMapping, connectors);
   }
-  const resolved = await resolveStoredReference(context, input, connection.ticketMapping);
+  const resolved = await resolveWriteTarget(context, input, connection.ticketMapping);
   if (!("connectionId" in resolved)) return resolved;
   const mapping = itopTicketMappingFor(connection.ticketMapping, resolved.class);
   const report = await customerReportFor(context, input);
   if (report !== undefined && !("channel" in report)) return report;
-  const request = mutationRequest(resolved, mapping, report);
+  const request = mutationRequest(await keepRequiredAssignFields(context, resolved, mapping, connectors), mapping, report);
   if (!("actionId" in request)) return request;
   const placeholderRefusal = refuseUnfilledPublicLogPlaceholders(request.input.fields, itopPublicLogFields(mapping));
   if (placeholderRefusal !== undefined) return placeholderRefusal;
