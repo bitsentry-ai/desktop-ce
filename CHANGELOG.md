@@ -2,7 +2,7 @@
 
 Every version below 1.0 is a beta. Each section covers one minor version up to its last patch, which is the one with a tag. See [Versions](README.md#versions) for the rule.
 
-## 0.12.14 - 2026-12-30
+## 0.12.15 - 2027-01-02
 
 Connectors and MCP.
 
@@ -29,6 +29,10 @@ Connectors and MCP.
 - **runbooks:** Hide logins typed into http headers in run results ([#513](https://github.com/bitsentry-ai/desktop-ce/pull/513))
 - **runbooks:** Hide typed logins in the runbook copy of a run ([#515](https://github.com/bitsentry-ai/desktop-ce/pull/515))
 - **release:** Build the Mac app again, and give every connector its real version
+- **tickets:** Guard public log placeholders and map my bucket to itop ([#501](https://github.com/bitsentry-ai/desktop-ce/pull/501))
+- **tickets:** Keep required fields the ticket has when assigning ([#527](https://github.com/bitsentry-ai/desktop-ce/pull/527))
+- **release:** Send usage and crash reports again. The apps before 0.12.15 had no address to send them to, and missed a part of the crash reporter
+- **telemetry:** Name the edition in usage and crash reports, so CE and Pro can be told apart
 
 ## 0.11.43 - 2026-12-29
 

@@ -104,14 +104,12 @@ The last command starts the app with a temporary profile, so it does not touch t
 
 ## Versions
 
-A version tag looks like `desktop-ce-v0.12.14`. While the app is below 1.0:
+A version tag looks like `desktop-ce-v0.12.15`. While the app is below 1.0:
 
 - **Minor** (`0.12.0`): a group of new features, or a breaking change.
-- **Patch** (`0.12.14`): any other change that ships in the app.
+- **Patch** (`0.12.15`): any other change that ships in the app.
 
 Docs, tests and CI do not change the version. Only the last patch of each minor version has a tag. To make a release, set the version in every `package.json`, merge, then run the "Desktop CE Release" workflow.
-
-Releases named "Connector downloads for the app" are not versions of the app. The app installs its connectors from them.
 
 ## Contributing
 

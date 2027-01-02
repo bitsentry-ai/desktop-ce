@@ -7,7 +7,6 @@ import {
 type ConfigureDesktopPosthogRendererRuntimeInput = {
   posthogKey?: string
   posthogHost?: string
-  productName?: string
 }
 
 let desktopPosthogApi: DesktopPosthogApi | null = null
@@ -15,14 +14,12 @@ let desktopPosthogApi: DesktopPosthogApi | null = null
 export function configureDesktopPosthogRendererRuntime({
   posthogKey,
   posthogHost,
-  productName,
 }: ConfigureDesktopPosthogRendererRuntimeInput): DesktopPosthogApi {
   desktopPosthogApi = configureDesktopPosthogRuntime({
     loadPosthogClient: async () =>
       (await import('posthog-js/dist/module.full.no-external.js')).default,
     posthogKey,
     posthogHost,
-    productName,
   })
 
   return desktopPosthogApi

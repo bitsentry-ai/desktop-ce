@@ -3,6 +3,7 @@ import {
   type DesktopAnalyticsContext,
   type DesktopAnalyticsSettingsDb,
 } from '@bitsentry-ce/core/features/analytics/desktop-posthog'
+import type { DesktopEdition } from '@bitsentry-ce/core/features/desktop/desktop-edition-identity'
 import { getRuntimeAppVersion } from './electron-app.js'
 
 export {
@@ -12,6 +13,7 @@ export {
 
 export function getDesktopAnalyticsContext(
   db: DesktopAnalyticsSettingsDb,
+  edition: DesktopEdition = 'ce',
 ): Promise<DesktopAnalyticsContext> {
-  return getSharedDesktopAnalyticsContext(db, { getRuntimeAppVersion })
+  return getSharedDesktopAnalyticsContext(db, { getRuntimeAppVersion }, edition)
 }
